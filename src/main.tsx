@@ -4,6 +4,7 @@ import './index.css';
 import App from './App';
 import { AppProvider } from './store';
 
+clearTimeout((window as any).__avsBoot);
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <AppProvider>
@@ -12,6 +13,6 @@ createRoot(document.getElementById('root')!).render(
   </React.StrictMode>
 );
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+if ('serviceWorker' in navigator && import.meta.env.PROD && !(window as any).Capacitor?.isNativePlatform?.()) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 }

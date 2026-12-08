@@ -6,5 +6,5 @@ export default defineConfig({
   plugins: [react()],
   optimizeDeps: { exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util'] },
   worker: { format: 'es' },
-  build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
+  build: { target: ['es2020', 'chrome80', 'safari13'], chunkSizeWarningLimit: 1500 },
 });

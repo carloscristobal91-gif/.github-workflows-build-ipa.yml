@@ -3,5 +3,11 @@
   "appName": "AI Video Studio",
   "webDir": "dist",
   "backgroundColor": "#000000",
-  "android": { "allowMixedContent": false }
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": false
+  }
 }
