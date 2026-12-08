@@ -196,7 +196,7 @@ export default function Animate({ active }: { active: boolean }) {
 
       <div className="space-y-3 pb-24">
         {prog !== null && <Progress value={prog} label="Grabando con shader (tiempo real)…" />}
-        <Btn variant="primary" className="w-full min-h-[52px]" onClick={render} disabled={prog !== null}><Sparkles size={18} /> Renderizar y guardar vídeo</Btn>
+        <Btn variant="primary" className="w-full min-h-[52px]" onClick={async () => { const m = await render(); if (!/Renderizado/.test(m)) app.toast('❌ ' + m.slice(0, 100)); else app.toast('✓ Vídeo estilizado generado'); }} disabled={prog !== null}><Sparkles size={18} /> Renderizar y guardar vídeo</Btn>
         <Card className="space-y-2">
           <Label right={<span className={`text-[11px] font-bold ${st ? 'text-emerald-400' : 'text-zinc-500'}`}>{st ? '● IA lista' : 'Requiere Modo Cloud'}</span>}>Estilo real por IA (img2vid · Fal.ai / Replicate)</Label>
           <p className="text-[11px] text-zinc-500">Con clave: el fotograma actual se estiliza con FLUX y se anima con Kling/Wan/Luma (elige el modelo en Ajustes). Sin clave: shader local con bordes, grano fílmico y halación.</p>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Maximize2, Minimize2, X } from 'lucide-react';
 import { useApp } from '../store';
+import SafeVideo from './SafeVideo';
 
 const NAMES = { hyperframes: 'Hyperframes · vista previa', animate: 'Animate · shader en vivo', ffmpeg: 'FFmpeg Skill', studio3d: 'Estudio 3D · en vivo', montage: 'Open Montage' } as const;
 

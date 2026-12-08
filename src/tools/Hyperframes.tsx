@@ -19,6 +19,7 @@ import { ENG_LABEL, engineChain, fetchClip, pool } from '../lib/footage';
 import { localKeywords } from '../lib/providers';
 import { drawCover, finish, kenBurns, loadVisual, ratioOf, type GradeId, type Visual } from '../lib/compose';
 import { getSettings } from '../lib/settings';
+import { markDone, useP } from '../lib/project';
 
 function BlockThumb({ b }: { b: Block }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -34,8 +35,8 @@ type Mode = { t: 'block'; b: Block; t0: number } | { t: 'timeline'; t0: number }
 
 export default function Hyperframes({ active }: { active: boolean }) {
   const app = useApp();
-  const [prompt, setPrompt] = useState('');
-  const [aspect, setAspect] = useState<Aspect>('9:16');
+  const [prompt, setPrompt] = useP('concept', 'idea');
+  const [aspect, setAspect] = useP('concept', 'aspect');
   const [filter, setFilter] = useState<'all' | CatId>('all');
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [sel, setSel] = useState<Block | null>(null);
@@ -55,8 +56,8 @@ export default function Hyperframes({ active }: { active: boolean }) {
   const list = useMemo(() => BLOCKS.filter((b) => filter === 'all' || b.cat === filter), [filter]);
 
   // Persistencia del proyecto en IndexedDB
-  useEffect(() => { dbGet<any>('projects', 'hyperframes').then((p) => { if (p) { setScenes(p.scenes ?? []); setPrompt(p.prompt ?? ''); setAspect(p.aspect ?? '9:16'); } }); }, []);
-  useEffect(() => { const t = setTimeout(() => dbPut('projects', { id: 'hyperframes', scenes, prompt, aspect }), 500); return () => clearTimeout(t); }, [scenes, prompt, aspect]);
+  useEffect(() => { dbGet<any>('projects', 'hyperframes').then((p) => { if (p) { setScenes(p.scenes ?? []); } }); }, []);
+  useEffect(() => { const t = setTimeout(() => dbPut('projects', { id: 'hyperframes', scenes }), 500); return () => clearTimeout(t); }, [scenes]);
 
   // Bucle de render en vivo
   useEffect(() => {
@@ -86,7 +87,7 @@ export default function Hyperframes({ active }: { active: boolean }) {
           sc = planFromLLM(r.scenes ?? r);
         } catch (e: any) { app.toast('LLM falló, uso planificador local'); sc = planLocal(p); }
       } else sc = planLocal(p);
-      setScenes(sc); app.play(null); mode.current = { t: 'timeline', t0: performance.now() / 1000 };
+      setScenes(sc); markDone('concept'); app.play(null); mode.current = { t: 'timeline', t0: performance.now() / 1000 };
       return `Composición con ${sc.length} escenas (${totalDuration(sc).toFixed(1)} s)`;
     } finally { setPlanning(false); }
   };
@@ -213,7 +214,7 @@ export default function Hyperframes({ active }: { active: boolean }) {
         <PhaseMonitor phases={phases} onRetry={retry} onAlt={useAlt} busy={progress !== null} />
         <div className="grid grid-cols-2 gap-3">
           <Btn variant="ghost" onClick={previewAll} disabled={progress !== null}><Play size={18} /> Previsualizar</Btn>
-          {progress === null ? <Btn variant="primary" onClick={exportVideo} disabled={!scenes.length}><Download size={18} /> Exportar .{pickMime().ext}</Btn> : <Btn variant="danger" onClick={() => (cancel.current.cancelled = true)}><Square size={17} /> Parar</Btn>}
+          {progress === null ? <Btn variant="primary" onClick={async () => { const m = await exportVideo(); if (!/pantalla de revisión/.test(m)) app.toast('❌ ' + m.slice(0, 100)); }} disabled={!scenes.length}><Download size={18} /> Exportar .{pickMime().ext}</Btn> : <Btn variant="danger" onClick={() => { cancel.current.cancelled = true; app.toast('Parando…'); }}><Square size={17} /> Parar</Btn>}
         </div>
         <p className="text-[11px] text-zinc-500 flex items-center gap-1"><Sparkles size={12} /> Render 100 % local con Canvas + MediaRecorder; mantén la pantalla encendida durante la exportación.</p>
       </div>

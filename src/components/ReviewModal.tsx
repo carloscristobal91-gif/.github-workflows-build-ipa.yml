@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { Check, Scissors, Undo2, Loader2, Save, AlertTriangle, Volume2, VolumeX } from 'lucide-react';
 import { useApp } from '../store';
 import { Btn, fmtTime } from './ui';
+import SafeVideo from './SafeVideo';
 import { saveToGallery, shareNative, type SaveResult } from '../lib/native';
 import { explainError, logAdd } from '../lib/log';
 import { mediaDuration } from '../lib/recorder';
 import { ext } from '../types';
+import { markDone, setPhase } from '../lib/project';
 
 /** Pantalla de Revisión y Confirmación: nada se guarda ni se comparte sin que el usuario lo confirme aquí. */
 export default function ReviewModal() {
@@ -27,7 +29,7 @@ export default function ReviewModal() {
     setBusy(true); setErr(null);
     try {
       const r = isVideo ? await saveToGallery(review.blob, fileName) : ((await shareNative(review.blob, fileName)) ? ({ via: 'share', where: 'menú de compartir' } as SaveResult) : await saveToGallery(review.blob, fileName));
-      setDone(r); toast(r.via === 'gallery' ? '✅ Guardado en la galería' : r.via === 'share' ? 'Elige dónde guardarlo en el menú' : '✅ Descargado');
+      setDone(r); setPhase('export', { saved: true, fileName: name }, false); markDone('export'); toast(r.via === 'gallery' ? '✅ Guardado en la galería' : r.via === 'share' ? 'Elige dónde guardarlo en el menú' : '✅ Descargado');
     } catch (x: any) { const ex = explainError(x); logAdd('error', 'guardar', ex.title + ' · ' + ex.detail); setErr(ex); } finally { setBusy(false); }
   };
   return (
@@ -36,8 +38,7 @@ export default function ReviewModal() {
         <div className="mx-auto w-10 h-1 rounded-full bg-white/20" />
         <h2 className="text-lg font-extrabold">Revisa tu vídeo</h2>
         <div className="rounded-2xl overflow-hidden bg-black flex justify-center">
-          {isVideo ? <video key={review.id} src={url} controls playsInline preload="metadata" className="max-h-[42dvh] w-full object-contain bg-black"
-            onLoadedMetadata={(ev) => { const v = ev.currentTarget; setDim({ w: v.videoWidth, h: v.videoHeight }); if (isFinite(v.duration) && v.duration > 0) setDur(v.duration); }} />
+          {isVideo ? <SafeVideo key={review.id} src={url} poster={review.thumb} className="max-h-[42dvh] w-full" label="Vista previa del vídeo" onMeta={(v) => { setDim({ w: v.videoWidth, h: v.videoHeight }); if (isFinite(v.duration) && v.duration > 0) setDur(v.duration); }} />
             : review.kind === 'image' ? <img src={url} className="max-h-[42dvh] object-contain" /> : <audio src={url} controls className="w-full" />}
         </div>
         <div className="grid grid-cols-2 gap-2 text-sm">

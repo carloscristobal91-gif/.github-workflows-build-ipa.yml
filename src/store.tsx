@@ -16,6 +16,7 @@ interface Ctx {
   settingsOpen: boolean; setSettingsOpen: (b: boolean) => void;
   galleryOpen: boolean; setGalleryOpen: (b: boolean) => void;
   chatOpen: boolean; setChatOpen: (b: boolean) => void;
+  samplesOpen: boolean; setSamplesOpen: (b: boolean) => void;
   pick: (kinds?: VideoItem['kind'][]) => Promise<VideoItem | null>;
   picker: { kinds?: VideoItem['kind'][]; resolve: (v: VideoItem | null) => void } | null; closePicker: (v: VideoItem | null) => void;
   setBusy: (id: ToolId, b: boolean) => void; busy: Partial<Record<ToolId, boolean>>;
@@ -35,6 +36,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [samplesOpen, setSamplesOpen] = useState(false);
   const [picker, setPicker] = useState<Ctx['picker']>(null);
   const [busy, setBusyState] = useState<Partial<Record<ToolId, boolean>>>({});
   const tt = useRef<number>(0);
@@ -63,7 +65,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Ctx>(() => ({
     tab, setTab, slot, setSlot, playing, play, videos, ready, addVideo, removeVideo, review, openReview: setReview, closeReview: () => setReview(null), ffInput, setFfInput, sendToFFmpeg,
-    toast, toastMsg, settingsOpen, setSettingsOpen, galleryOpen, setGalleryOpen, chatOpen, setChatOpen, pick, picker, closePicker, setBusy, busy,
-  }), [tab, slot, playing, videos, ready, addVideo, removeVideo, review, ffInput, sendToFFmpeg, toast, toastMsg, settingsOpen, galleryOpen, chatOpen, pick, picker, closePicker, setBusy, busy]);
+    toast, toastMsg, settingsOpen, setSettingsOpen, galleryOpen, setGalleryOpen, chatOpen, setChatOpen, samplesOpen, setSamplesOpen, pick, picker, closePicker, setBusy, busy,
+  }), [tab, slot, playing, videos, ready, addVideo, removeVideo, review, ffInput, sendToFFmpeg, toast, toastMsg, settingsOpen, galleryOpen, chatOpen, samplesOpen, pick, picker, closePicker, setBusy, busy]);
   return <C.Provider value={value}>{children}</C.Provider>;
 }

@@ -8,6 +8,7 @@ import { Studio3D as Engine, parseLocal, parseWithLLM, type SceneSpec } from '..
 import { hasLLM } from '../lib/settings';
 import { startRecording, runFor } from '../lib/recorder';
 import { explainError, logAdd } from '../lib/log';
+import { getProject } from '../lib/project';
 import { ASPECTS, type Aspect } from '../types';
 import { registerAgent } from '../lib/agents';
 import { copyText } from '../lib/caps';
@@ -76,6 +77,7 @@ export default function Studio3D({ active }: { active: boolean }) {
       <Card className="space-y-3">
         <Label right={<span className="text-[11px] text-zinc-500">{hasLLM() ? '✨ LLM activo' : 'Intérprete local'}</span>}>Describe tu escena 3D</Label>
         <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} placeholder="Objetos, materiales, luces y movimiento de cámara…" className="w-full bg-ink-700 rounded-2xl p-3 outline-none border border-white/10 focus:border-brand resize-none text-base" />
+        {getProject().concept.idea.trim() && <button onClick={() => { const pj = getProject(); setPrompt(`Escena 3D para: ${pj.concept.idea}. ${pj.concept.tone ? 'Tono ' + pj.concept.tone + '.' : ''} ${pj.style.look}`.trim()); app.toast('✓ Prompt heredado del concepto del proyecto'); }} className="w-full min-h-[44px] rounded-xl bg-brand/15 border border-brand/30 text-brand-soft text-xs font-bold">Usar la idea del proyecto como prompt</button>}
         <div className="flex gap-2 overflow-x-auto -mx-1 px-1">{EXAMPLES.map((e) => <button key={e} onClick={() => setPrompt(e)} className="shrink-0 max-w-[230px] text-left text-[11px] leading-tight bg-ink-700 rounded-xl p-2.5 text-zinc-300 min-h-[44px]">{e}</button>)}</div>
         <Btn variant="hot" className="w-full min-h-[52px]" onClick={() => generate()} disabled={busy}>{busy ? <Loader2 className="animate-spin" size={19} /> : <Wand2 size={19} />} Generar escena</Btn>
       </Card>

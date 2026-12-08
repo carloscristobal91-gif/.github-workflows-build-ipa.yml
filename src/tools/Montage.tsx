@@ -1,10 +1,10 @@
 import { canRecord, recordError } from '../lib/caps';
-import { useEffect, useRef, useState } from 'react';
-import { Rocket, FileText, Mic2, Music2, Film, Check, Loader2, Play, Square, Plus, Trash2, Share2, Scissors, Volume2, Wand2, Info } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Rocket, Film, Check, Loader2, Play, Square, Plus, Trash2, Share2, Scissors, Volume2, Wand2, Info, Lock, RefreshCw, AlertTriangle, ArrowLeft, FlaskConical } from 'lucide-react';
 import { useApp } from '../store';
 import LiveCanvas from '../components/LiveCanvas';
 import { Btn, Card, Label, Pill, Progress, Slider, Switch } from '../components/ui';
-import { ASPECTS, type Aspect, type VideoItem } from '../types';
+import { ASPECTS, type VideoItem } from '../types';
 import { catOf, type Block, type CatId } from '../lib/blocks';
 import { drawBlock } from '../lib/blockRender';
 import { TRACKS, buildMix, decode, renderMusic, synthVoice, type VoiceClip } from '../lib/audio';
@@ -13,6 +13,10 @@ import { elevenTTS, llmJSON, openaiTTS } from '../lib/apiClient';
 import { getSettings, hasLLM, useSettings } from '../lib/settings';
 import { runFor, startRecording } from '../lib/recorder';
 import { registerAgent } from '../lib/agents';
+import { PHASES, acceptStale, addSuggestion, getProject, isStale, lockReason, markDone, resetProject, setCur, setPhase, useP, useProject, userContext, type MScene, type PhaseId as PId } from '../lib/project';
+import SuggestPanel from '../components/SuggestPanel';
+import { BlobVideo } from '../components/SafeVideo';
+import { refinePhase } from '../lib/suggest';
 import PhaseMonitor, { type PhaseView } from '../components/PhaseMonitor';
 import { ApiError, explainError, logAdd, logClear } from '../lib/log';
 import { localKeywords } from '../lib/providers';
@@ -20,7 +24,7 @@ import { ENG_LABEL, engineChain, fetchClip, pool, type Eng } from '../lib/footag
 import { GRADES, captionAt, drawCover, finish, kenBurns, loadVisual, popCaption, ratioOf, transition, type GradeId, type Visual } from '../lib/compose';
 import { hasAIVideo, setSettings } from '../lib/settings';
 
-interface MScene { id: string; text: string; title: string; sub: string; cat: CatId; visual?: string; kw?: string }
+const topicOf = (t: string) => t.trim().split(/\s+/).slice(0, 5).join(' ');
 const wc = (s: string) => s.split(/\s+/).filter(Boolean).length;
 const estDur = (s: MScene, rate: number) => Math.max(2.8, wc(s.text) / (2.6 * rate) + 0.9);
 const PAL_BY: [RegExp, number][] = [[/neón|neon|tecno|gaming|app/i, 0], [/viaje|playa|verano/i, 1], [/mar|agua/i, 2], [/natur|eco|verde/i, 3], [/empresa|negocio|startup|ventas/i, 4], [/lujo|oro|premium/i, 7], [/fitness|deporte|energ|oferta/i, 9], [/fiesta|música|musica|moda/i, 6]];
@@ -47,26 +51,30 @@ function localScript(idea: string): MScene[] {
 
 export default function Montage({ active }: { active: boolean }) {
   const app = useApp(); const st = useSettings();
-  const [idea, setIdea] = useState('');
-  const [aspect, setAspect] = useState<Aspect>('9:16');
-  const [step, setStep] = useState(0);
-  const [scenes, setScenes] = useState<MScene[]>([]);
-  const [engine, setEngine] = useState<'web' | 'openai' | 'eleven' | 'tone'>(hasTTS() ? 'web' : 'tone');
+  const [idea, setIdea] = useP('concept', 'idea');
+  const [aspect, setAspect] = useP('concept', 'aspect');
+  const P = useProject(); const step = PHASES.findIndex((x) => x.id === P.cur);
+  const goPhase = (i: number) => { const ph = PHASES[i]; const why = lockReason(ph.id); if (why) { app.toast('🔒 ' + why); return false; } setCur(ph.id); return true; };
+  const setStep = (i: number) => { goPhase(i); };
+  const [scenes, setScenes] = useP('script', 'scenes');
+  const [engine, setEngine] = useP('style', 'engine');
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
-  const [lang, setLang] = useState('es');
-  const [voiceURI, setVoiceURI] = useState('');
-  const [oaVoice, setOaVoice] = useState('nova');
-  const [rate, setRate] = useState(1);
-  const [track, setTrack] = useState('chill');
-  const [musicVol, setMusicVol] = useState(0.45);
-  const [duck, setDuck] = useState(true);
-  const [duckLevel, setDuckLevel] = useState(0.25);
-  const [captions, setCaptions] = useState(true);
-  const [speakLive, setSpeakLive] = useState(true);
-  const [trans, setTrans] = useState<'cross' | 'zoom'>('cross');
+  const [lang, setLang] = useP('style', 'lang');
+  const [voiceURI, setVoiceURI] = useP('style', 'voiceURI');
+  const [oaVoice, setOaVoice] = useP('style', 'oaVoice');
+  const [rate, setRate] = useP('style', 'rate');
+  const [track, setTrack] = useP('style', 'track');
+  const [musicVol, setMusicVol] = useP('style', 'musicVol');
+  const [duck, setDuck] = useP('style', 'duck');
+  const [duckLevel, setDuckLevel] = useP('style', 'duckLevel');
+  const [captions, setCaptions] = useP('style', 'captions');
+  const [speakLive, setSpeakLive] = useP('style', 'speakLive');
+  const [trans, setTrans] = useP('style', 'trans');
+  const [grade, setGrade] = useP('style', 'grade');
   const [busy, setBusy] = useState<string | null>(null);
   const [prog, setProg] = useState<number | null>(null);
-  const [result, setResult] = useState<VideoItem | null>(null);
+  const result: VideoItem | null = app.videos.find((v) => v.id === P.generate.videoId) ?? null;
+  const setResult = (it: VideoItem | null) => setPhase('generate', { videoId: it?.id }, false);
   const [cv, setCv] = useState<HTMLCanvasElement | null>(null);
   const [previewing, setPreviewing] = useState<string | null>(null);
   const [phases, setPhases] = useState<PhaseView[]>(PHASES0);
@@ -95,7 +103,7 @@ export default function Montage({ active }: { active: boolean }) {
   // Composición de un fotograma: metraje real + Ken Burns + transición + grading + subtítulos CapCut
   const frameNo = useRef(0); const lastIdx = useRef(-1);
   const compose = (g: CanvasRenderingContext2D, t: number, durs: number[], vis: (Visual | null)[]) => {
-    const sc = S.current.scenes; if (!sc.length) return; const grade = getSettings().grade as GradeId; frameNo.current++;
+    const sc = S.current.scenes; if (!sc.length) return; const grade = getProject().style.grade as GradeId; frameNo.current++;
     let acc = 0, i = 0; while (i < sc.length - 1 && t >= acc + durs[i]) { acc += durs[i]; i++; }
     const d = durs[i], lt = Math.min(t - acc, d);
     const play = (v: Visual | null, restart = false) => { if (v?.kind === 'video') { const el = v.el as HTMLVideoElement; if (restart) { try { el.currentTime = 0; } catch { /* */ } } if (el.paused) el.play().catch(() => {}); } };
@@ -137,12 +145,12 @@ export default function Montage({ active }: { active: boolean }) {
       let sc: MScene[]; let eng = 'Local';
       if (hasLLM() && !alt.current.script) {
         try {
-          const r = await llmJSON('Eres guionista y director de vídeos cortos. Devuelve JSON {"scenes":[{"narration":"frase natural de locución (máx 22 palabras)","title":"texto en pantalla (máx 6 palabras)","sub":"opcional","category":"intro|text|subs|corp|social|cta|lower","visual":"English video-generation prompt: concrete cinematic shot, subject, action, camera movement, lighting, photorealistic, no text","keywords":"2-3 English words for a stock-footage search"}]} con 5 escenas: gancho, problema, solución, prueba y llamada a la acción. Locución y títulos en el mismo idioma que la idea.', text);
+          const r = await llmJSON('Eres guionista y director de vídeos cortos. Devuelve JSON {"scenes":[{"narration":"frase natural de locución (máx 22 palabras)","title":"texto en pantalla (máx 6 palabras)","sub":"opcional","category":"intro|text|subs|corp|social|cta|lower","visual":"English video-generation prompt: concrete cinematic shot, subject, action, camera movement, lighting, photorealistic, no text","keywords":"2-3 English words for a stock-footage search"}]} con 5 escenas: gancho, problema, solución, prueba y llamada a la acción. Locución y títulos en el mismo idioma que la idea.', text + (userContext() ? '\n' + userContext() : ''));
           sc = (r.scenes ?? r).slice(0, 8).map((x: any) => ({ id: Math.random().toString(36).slice(2), text: String(x.narration ?? ''), title: String(x.title ?? ''), sub: String(x.sub ?? ''), cat: catOf(x.category) ? x.category : 'text', visual: x.visual ? String(x.visual) : undefined, kw: x.keywords ? String(x.keywords) : undefined }));
           eng = getSettings().geminiKey ? 'Gemini' : 'OpenAI';
         } catch (e: any) { const ex = explainError(e, getSettings().geminiKey ? 'Gemini' : 'OpenAI'); logAdd('warn', 'montage', `LLM falló → guion local · ${ex.title}: ${ex.detail}`); sc = localScript(text); }
       } else sc = localScript(text);
-      setScenes(sc); S.current.scenes = sc; setResult(null); pipe.current = { ...pipe.current, blobs: {}, clips: null, durs: null, music: null };
+      setScenes(sc); S.current.scenes = sc; setResult(null); markDone('concept'); setPhase('script', { topic: topicOf(text) }, false); markDone('script'); pipe.current = { ...pipe.current, blobs: {}, clips: null, durs: null, music: null };
       setPh('script', { state: 'ok', engine: eng, detail: `${sc.length} escenas` }); logAdd('ok', 'montage', `Guion listo: ${sc.length} escenas (${eng})`, eng);
       return `Guion de ${sc.length} escenas`;
     } finally { setBusy(null); }
@@ -161,7 +169,7 @@ export default function Montage({ active }: { active: boolean }) {
     if (eng === 'ai') logAdd('warn', 'montage', `Generando ${sc.length} clips con IA (${cur.aiProvider === 'replicate' ? 'Replicate' : 'Fal.ai'}); consume créditos y puede tardar varios minutos.`, 'IA Cloud');
     await pool(sc, eng === 'ai' ? 3 : 2, async (s, i) => {
       const have = pipe.current.blobs[s.id]; if (have && have.via === eng) { done++; return; }
-      const q = s.kw || localKeywords(s.title, s.text); const prompt = s.visual || `${s.title}. ${s.text}. Cinematic, photorealistic, natural light, shallow depth of field, smooth camera movement`;
+      const q = s.kw || localKeywords(s.title, s.text); const prompt = s.visual || `${s.title}. ${s.text}. Cinematic, photorealistic, natural light, shallow depth of field, smooth camera movement. ${userContext()}`;
       const clip = await fetchClip(eng, { query: q, prompt, idea: S.current.idea }, ratio, used, (x) => setPh('media', { detail: `escena ${i + 1}: ${x}` })); const { blob, engine: engLabel, kind } = clip;
       const v = await loadVisual(blob, engLabel, kind === 'image' ? 'image' : undefined); const dims = `${v.w}×${v.h}`; v.dispose(); // valida el códec ahora, no en pleno render
       pipe.current.blobs[s.id] = { blob, engine: engLabel, kind: v.kind, via: eng }; done++;
@@ -205,13 +213,13 @@ export default function Montage({ active }: { active: boolean }) {
       mix = buildMix(music, vc, { duck, duckLevel, musicVol, total }); await mix.ctx.resume();
       const nAudio = mix.stream.getAudioTracks().length; logAdd(nAudio ? 'ok' : 'error', 'render', `Pista de audio mezclada: ${nAudio} (voz ${vc.length} + música ${music ? 'sí' : 'no'})`);
       lastIdx.current = -1; setPh('render', { detail: 'grabando…' });
-      const rec = startRecording(cv, 30, mix.stream, 6_000_000, alt.current.render); mix.start();
+      const rec = startRecording(cv, 30, mix.stream, getProject().generate.lowBitrate ? 3_000_000 : 6_000_000, alt.current.render); mix.start();
       if (audioEng === 'web' && speakLive && hasTTS()) sc.forEach((s, i) => timers.push(window.setTimeout(() => speakWeb(s.text), (starts[i] + 0.25) * 1000)));
       await runFor(total + 0.3, (t) => compose(g, Math.min(t, total - 0.001), durs, vis), (p) => { setProg(0.5 + p * 0.48); setPh('render', { detail: `${Math.round(p * 100)} %` }); }, stopFlag.current);
       timers.forEach(clearTimeout); cancelSpeech(); const blob = await rec.stop(); mix.stop(); mix = null;
       if (stopFlag.current.cancelled) throw new Error('Render cancelado');
       const it = await app.addVideo({ blob, name: `Montage · ${S.current.idea.slice(0, 30) || 'vídeo'}`, source: 'montage', duration: total });
-      setResult(it); setProg(1); setPh('render', { state: 'ok', detail: `${(blob.size / 1048576).toFixed(1)} MB · ${rec.mime.split(';')[0]}` }); logAdd('ok', 'render', `Render completo: ${(blob.size / 1048576).toFixed(2)} MB (${rec.mime})`); return it;
+      setPhase('generate', { videoId: it.id, engine: [...new Set(Object.values(pipe.current.blobs).map((b) => b.engine.split(' ')[0] + ' ' + (b.engine.split(' ')[1] ?? '')))].join(' + ') || 'Local (gráficos Canvas)', seconds: total }, false); markDone('generate'); setPhase('export', { saved: false, fileName: getProject().export.fileName || (getProject().concept.title || getProject().concept.idea).replace(/[^\p{L}\p{N} ]+/gu, '').trim().replace(/\s+/g, '_').slice(0, 40) }, false); setProg(1); setPh('render', { state: 'ok', detail: `${(blob.size / 1048576).toFixed(1)} MB · ${rec.mime.split(';')[0]}` }); logAdd('ok', 'render', `Render completo: ${(blob.size / 1048576).toFixed(2)} MB (${rec.mime})`); return it;
     } finally {
       timers.forEach(clearTimeout); cancelSpeech(); try { mix?.stop(); } catch { /* */ }
       vis.forEach((v) => v?.dispose()); // libera blob URLs y decodificadores al terminar cada render
@@ -236,7 +244,7 @@ export default function Montage({ active }: { active: boolean }) {
     if (running.current) return null; running.current = true; let out: VideoItem | null = null;
     try {
       for (const id of ORDER.slice(ORDER.indexOf(from))) {
-        try { setBusy(PHASES0.find((p) => p.id === id)!.label); setProg(0.05 + ORDER.indexOf(id) * 0.2); const r = await RUN[id](); if (id === 'render') out = r as VideoItem; }
+        try { if (id === 'media') { markDone('concept'); markDone('style'); } setBusy(PHASES0.find((p) => p.id === id)!.label); setProg(0.05 + ORDER.indexOf(id) * 0.2); const r = await RUN[id](); if (id === 'render') out = r as VideoItem; }
         catch (e: any) { throw failPhase(id, e); }
       }
     } finally { running.current = false; setBusy(null); setProg(null); }
@@ -247,7 +255,7 @@ export default function Montage({ active }: { active: boolean }) {
     const k = id as PhaseId; if (k === 'script') alt.current.script = true; else if (k === 'media') alt.current.media++; else if (k === 'audio') alt.current.audio = true; else alt.current.render = true;
     logAdd('warn', 'montage', `Modo alternativo en «${PHASES0.find((p) => p.id === id)!.label}»: ${altLabelFor(k)}`); runFrom(k).catch(() => {});
   };
-  const resetPipe = () => { pipe.current = { blobs: {}, clips: null, durs: null, music: null, audioEng: '' }; alt.current = { script: false, media: 0, audio: false, render: false }; setPhases(PHASES0.map((p) => ({ ...p }))); logClear(); };
+  const resetPipe = () => { markDone('script', false); markDone('style', false); markDone('generate', false); markDone('export', false); pipe.current = { blobs: {}, clips: null, durs: null, music: null, audioEng: '' }; alt.current = { script: false, media: 0, audio: false, render: false }; setPhases(PHASES0.map((p) => ({ ...p }))); logClear(); };
 
   const previewVoice = async () => {
     const t = scenes[0]?.text || 'Hola, así sonará la voz en off de tu vídeo.';
@@ -269,7 +277,7 @@ export default function Montage({ active }: { active: boolean }) {
   };
   const autopilot = async (text = idea): Promise<string> => {
     const base = text || S.current.idea; if (!base.trim()) { app.toast('Escribe tu idea primero'); throw new Error('Falta la idea'); }
-    app.setTab('montage'); resetPipe(); setIdea(base); S.current.idea = base;
+    app.setTab('montage'); resetPipe(); setIdea(base); S.current.idea = base; markDone('style', false);
     const it = await runFrom('script'); if (!it) throw new Error('El proceso no terminó: revisa el monitor de fases');
     return `Vídeo final "${it.name}" listo: se abrió la pantalla de revisión para que confirmes si lo guardas en la galería`;
   };
@@ -278,50 +286,106 @@ export default function Montage({ active }: { active: boolean }) {
 
   const patch = (i: number, p: Partial<MScene>) => setScenes((s) => s.map((x, k) => (k === i ? { ...x, ...p } : x)));
   const total = scenes.reduce((a, s) => a + estDur(s, rate), 0);
-  const stepState = (i: number) => (i === 0 ? scenes.length > 0 : i === 3 ? !!result : step > i);
-  const Header = ({ i, icon: I, title, sub }: { i: number; icon: typeof FileText; title: string; sub: string }) => (
-    <button onClick={() => setStep(i)} className="w-full min-h-[60px] flex items-center gap-3 text-left">
-      <span className={`w-10 h-10 rounded-full grid place-items-center shrink-0 ${stepState(i) ? 'bg-emerald-500 text-black' : step === i ? 'bg-brand text-white' : 'bg-ink-600 text-zinc-400'}`}>{stepState(i) ? <Check size={19} /> : <I size={19} />}</span>
-      <span className="flex-1"><span className="block font-bold">{i + 1}. {title}</span><span className="block text-xs text-zinc-400">{sub}</span></span>
-    </button>
-  );
+  const stale = (id: PId) => isStale(id, P);
+  const phaseDone = (i: number) => P[PHASES[i].id].done && !stale(PHASES[i].id);
+  const Header = ({ i }: { i: number }) => {
+    const ph = PHASES[i]; const lock = lockReason(ph.id, P); const st2 = stale(ph.id); const on = step === i;
+    const sub = i === 0 ? (P.concept.idea ? `${P.concept.aspect} · ${P.concept.idea.slice(0, 44)}` : 'Tu idea, formato y tono') : i === 1 ? (scenes.length ? `${scenes.length} escenas · ~${total.toFixed(0)} s` : 'Tarjetas editables por escena') : i === 2 ? `${GRADES.find((g) => g.id === grade)?.label} · ${TRACKS.find((t) => t.id === track)?.name ?? 'sin música'}` : i === 3 ? (result ? `Listo · ${(result.blob.size / 1048576).toFixed(1)} MB` : 'Clips + voz + render') : (P.export.saved ? 'Guardado en galería' : 'Revisar y guardar');
+    return (
+      <button onClick={() => { goPhase(i); }} className="w-full min-h-[60px] flex items-center gap-3 text-left" aria-expanded={on}>
+        <span className={`w-10 h-10 rounded-full grid place-items-center shrink-0 ${st2 ? 'bg-amber-500 text-black' : phaseDone(i) ? 'bg-emerald-500 text-black' : on ? 'bg-brand text-white' : 'bg-ink-600 text-zinc-400'}`}>{lock ? <Lock size={17} /> : st2 ? <RefreshCw size={17} /> : phaseDone(i) ? <Check size={19} /> : <span className="font-bold">{i + 1}</span>}</span>
+        <span className="flex-1 min-w-0"><span className="block font-bold">{i + 1}. {ph.label}{st2 && <span className="ml-2 text-[10px] font-bold text-amber-300 bg-amber-500/15 rounded-full px-2 py-0.5">pendiente de actualizar</span>}</span><span className={`block text-xs truncate ${lock ? 'text-zinc-600' : 'text-zinc-400'}`}>{lock ? '🔒 ' + lock : sub}</span></span>
+      </button>
+    );
+  };
   const rail = (i: number, children: React.ReactNode) => (
-    <div className="flex gap-3"><div className="flex flex-col items-center w-10 shrink-0"><div className={`flex-1 w-0.5 ${i < 3 ? 'bg-ink-500' : ''}`} /></div><div className="flex-1 pb-4 pt-1 min-w-0 space-y-4">{children}</div></div>
+    <div className="flex gap-3"><div className="flex flex-col items-center w-10 shrink-0"><div className={`flex-1 w-0.5 ${i < 4 ? 'bg-ink-500' : ''}`} /></div><div className="flex-1 pb-4 pt-1 min-w-0 space-y-4">{children}</div></div>
   );
+  /** Resumen compacto de lo heredado de las fases anteriores */
+  const Inherited = ({ items }: { items: [string, string][] }) => (
+    <div className="rounded-2xl bg-brand/10 border border-brand/25 p-3 text-xs space-y-1" aria-label="Heredado de fases anteriores">
+      <div className="text-[10px] font-bold tracking-wider text-brand-soft uppercase">Heredado del proyecto</div>
+      {items.filter(([, v]) => v).map(([k, v]) => <div key={k} className="flex gap-2"><span className="text-zinc-500 shrink-0 w-[68px]">{k}</span><span className="text-zinc-200 min-w-0 break-words">{v}</span></div>)}
+    </div>
+  );
+  const resync = async (id: PId) => {
+    setBusy('Resincronizando…');
+    try {
+      if (id === 'script') {
+        if (hasLLM()) { await refinePhase('script', 'Adapta el guion a la idea y el tono actuales del concepto, conservando la estructura y lo que ya funciona'); }
+        else { const nt = topicOf(getProject().concept.idea); const old = getProject().script.topic; setScenes((sc) => sc.map((x) => (old && old !== nt ? { ...x, text: x.text.split(old).join(nt), title: x.title.split(old).join(nt.toUpperCase() === x.title ? nt.toUpperCase() : nt) } : x))); setPhase('script', { topic: nt }, false); }
+        markDone('script'); app.toast('✓ Guion resincronizado con el concepto');
+      } else if (id === 'style') {
+        const t = P.concept.tone; const patch: Partial<typeof P.style> = {}; if (/cinemat|épic/.test(t)) { patch.grade = 'cine'; patch.track = 'cine'; } else if (/din[aá]mic|en[eé]rg/.test(t)) { patch.trans = 'zoom'; patch.track = 'upbeat'; } else if (/divert/.test(t)) { patch.grade = 'vivid'; patch.track = 'upbeat'; } else if (/profesional/.test(t)) { patch.grade = 'doc'; patch.track = 'chill'; }
+        if (Object.keys(patch).length) setPhase('style', patch); markDone('style'); app.toast('✓ Estilo ajustado al guion/tono');
+      } else if (id === 'generate') { markDone('style'); pipe.current.durs = null; pipe.current.clips = null; await runFrom('media').then(() => app.toast('✓ Vídeo regenerado')); }
+      else { acceptStale(id); app.toast('✓ Sincronizado'); }
+    } catch (e: any) { app.toast('❌ ' + (explainError(e).title)); } finally { setBusy(null); }
+  };
+  const StaleBanner = ({ id }: { id: PId }) => !stale(id) ? null : (
+    <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-2" role="alert">
+      <div className="text-sm font-bold text-amber-200 flex gap-2"><AlertTriangle size={16} className="mt-0.5 shrink-0" /> Pendiente de actualizar</div>
+      <p className="text-xs text-zinc-300">Cambiaste «{PHASES.find((p) => p.id === PHASES[PHASES.findIndex((x) => x.id === id) - 1].id)!.label}» después de completar esta fase. Tu trabajo está intacto: puedes resincronizar o mantenerlo tal cual.</p>
+      <div className="grid grid-cols-2 gap-2"><Btn variant="soft" className="!min-h-[48px] text-xs" onClick={() => resync(id)} disabled={!!busy || prog !== null}><RefreshCw size={15} /> {id === 'generate' ? 'Regenerar vídeo' : 'Resincronizar'}</Btn><Btn variant="ghost" className="!min-h-[48px] text-xs" onClick={() => { acceptStale(id); app.toast('Se mantiene tu trabajo'); }}>Mantener mi trabajo</Btn></div>
+    </div>
+  );
+  const next = (from: number, label: string, enable = true) => <Btn variant="primary" className="w-full" onClick={() => { if (from === 0) markDone('concept'); if (from === 2) markDone('style'); if (!goPhase(from + 1)) return; }} disabled={!enable}>{label}</Btn>;
+  const back = (i: number) => <Btn variant="ghost" className="w-full" onClick={() => setCur(PHASES[i - 1].id)}><ArrowLeft size={16} /> Volver a «{PHASES[i - 1].label}»</Btn>;
+  const mediaInfo = P.generate.engine ?? engineChain().map((e) => ENG_LABEL[e])[0];
 
   return (
     <div className="p-4 space-y-4">
       <LiveCanvas active={active} width={w} height={h} setRef={setCv} />
       <Card className="space-y-3">
-        <Label>Tu idea</Label>
-        <textarea value={idea} onChange={(e) => setIdea(e.target.value)} rows={2} placeholder="Ej: Presentar mi app de recetas saludables para estudiantes" className="w-full bg-ink-700 rounded-2xl p-3 outline-none border border-white/10 focus:border-brand resize-none text-base" />
-        <div className="flex gap-2">{(['9:16', '16:9', '1:1'] as Aspect[]).map((a) => <Pill key={a} on={aspect === a} onClick={() => setAspect(a)} className="flex-1">{a}</Pill>)}</div>
-        <Btn variant="hot" className="w-full min-h-[56px] text-base" onClick={() => autopilot().catch(() => {})} disabled={!!busy || prog !== null}><Rocket size={20} /> Piloto automático</Btn>
+        <div className="flex items-center gap-2"><Label>Proyecto</Label><span className="ml-auto text-[11px] text-zinc-500 truncate">{P.sampleId ? 'Ejemplo cargado' : P.concept.title || 'Sin título'}</span></div>
+        <div className="grid grid-cols-2 gap-2"><Btn variant="hot" className="min-h-[52px]" onClick={() => autopilot().catch((e) => app.toast('❌ ' + String(e.message).slice(0, 90)))} disabled={!!busy || prog !== null || !idea.trim()}>{busy && prog !== null ? <Loader2 className="animate-spin" size={18} /> : <Rocket size={18} />} Piloto automático</Btn>
+          <Btn variant="soft" className="min-h-[52px]" onClick={() => app.setSamplesOpen(true)}><FlaskConical size={17} /> Cargar ejemplo</Btn></div>
+        {!idea.trim() && <p className="text-[11px] text-zinc-500">Escribe tu idea en «1. Concepto» para activar el piloto automático.</p>}
         {(() => { const c = engineChain(); const e = c[0]; return <p className={`text-[11px] rounded-xl px-3 py-2 ${e === 'local' ? 'bg-amber-500/10 text-amber-200' : 'bg-emerald-500/10 text-emerald-200'}`}>{e === 'local' ? <>Sin clave de vídeo activa: se usarán gráficos Canvas básicos. Para clips reales HD añade una clave gratuita de <b>Pexels</b> (o IA Fal/Replicate) en Ajustes y activa el Modo Cloud.</> : <>Metraje: <b>{ENG_LABEL[e]}</b>{c.length > 2 ? ` → ${c.slice(1, -1).map((x) => ENG_LABEL[x]).join(' → ')}` : ''} · acabado de estudio y subtítulos dinámicos.</>}</p>; })()}
-        {prog !== null && <div className="space-y-2"><Progress value={prog} label={busy ?? 'Procesando…'} /><Btn variant="danger" className="w-full" onClick={() => (stopFlag.current.cancelled = true)}><Square size={16} /> Cancelar</Btn></div>}
+        {prog !== null && <div className="space-y-2"><Progress value={prog} label={busy ?? 'Procesando…'} /><Btn variant="danger" className="w-full" onClick={() => { stopFlag.current.cancelled = true; app.toast('Cancelando…'); }}><Square size={16} /> Cancelar</Btn></div>}
         <PhaseMonitor phases={phases} onRetry={retry} onAlt={useAlt} busy={running.current || prog !== null} />
       </Card>
 
       <div>
-        <Header i={0} icon={FileText} title="Guion" sub={scenes.length ? `${scenes.length} escenas · ~${total.toFixed(0)} s` : 'Tarjetas editables por escena'} />
+        <Header i={0} />
         {step === 0 && rail(0, <>
-          <Btn variant="soft" className="w-full" onClick={() => genScript().catch(() => {})} disabled={!!busy}>{busy === 'guion' ? <Loader2 className="animate-spin" size={17} /> : <Wand2 size={17} />} {scenes.length ? 'Regenerar guion' : 'Generar guion'} {hasLLM() ? '(IA)' : '(local)'}</Btn>
-          {scenes.map((s, i) => (
-            <Card key={s.id} className="!p-3 space-y-2">
-              <div className="flex items-center gap-2"><span className="w-7 h-7 rounded-full bg-brand/25 text-brand-soft text-xs font-bold grid place-items-center">{i + 1}</span><span className="flex-1 text-xs text-zinc-400">{catOf(s.cat).label} · ~{estDur(s, rate).toFixed(1)} s</span>
-                <button onClick={() => setScenes((x) => x.filter((_, k) => k !== i))} className="w-11 h-11 grid place-items-center text-red-400"><Trash2 size={17} /></button></div>
-              <textarea value={s.text} onChange={(e) => patch(i, { text: e.target.value })} rows={2} className="w-full bg-ink-700 rounded-xl p-2.5 text-[15px] outline-none border border-white/10 focus:border-brand resize-none" />
-              <input value={s.title} onChange={(e) => patch(i, { title: e.target.value })} placeholder="Texto en pantalla" className="w-full h-11 px-3 rounded-xl bg-ink-700 border border-white/10 outline-none focus:border-brand text-sm" />
-            </Card>
-          ))}
-          {scenes.length > 0 && <Btn variant="ghost" className="w-full" onClick={() => setScenes((x) => [...x, { id: Math.random().toString(36).slice(2), cat: 'text', text: 'Nueva escena', title: 'Título', sub: '' }])}><Plus size={17} /> Añadir escena</Btn>}
-          <Btn variant="primary" className="w-full" onClick={() => setStep(1)} disabled={!scenes.length}>Siguiente: Voz en off</Btn>
+          <div><Label>Tu idea</Label><textarea value={idea} onChange={(e) => setIdea(e.target.value)} rows={3} placeholder="Ej: Presentar mi app de recetas saludables para estudiantes" className="w-full bg-ink-700 rounded-2xl p-3 outline-none border border-white/10 focus:border-brand resize-none text-base" /></div>
+          <div className="grid grid-cols-2 gap-2"><div><Label>Título (opcional)</Label><input value={P.concept.title} onChange={(e) => setPhase('concept', { title: e.target.value })} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 outline-none focus:border-brand text-sm" /></div>
+            <div><Label>Tono</Label><input value={P.concept.tone} onChange={(e) => setPhase('concept', { tone: e.target.value })} placeholder="cinematográfico…" className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 outline-none focus:border-brand text-sm" /></div></div>
+          <div><Label>Formato</Label><div className="flex gap-2">{(['9:16', '16:9', '1:1'] as const).map((a) => <Pill key={a} on={aspect === a} onClick={() => setAspect(a)} className="flex-1">{a}</Pill>)}</div></div>
+          <SuggestPanel phase="concept" />
+          {next(0, 'Siguiente: Guion y escenas', !!idea.trim())}
         </>)}
       </div>
 
       <div>
-        <Header i={1} icon={Mic2} title="Voz en off" sub={engine === 'web' ? 'Voz nativa del móvil (gratis)' : engine === 'tone' ? 'Pista sintetizada de prueba' : engine === 'openai' ? 'OpenAI TTS' : 'ElevenLabs'} />
+        <Header i={1} />
         {step === 1 && rail(1, <>
+          <Inherited items={[['Idea', P.concept.idea.slice(0, 120)], ['Formato', P.concept.aspect], ['Tono', P.concept.tone]]} />
+          <StaleBanner id="script" />
+          <Btn variant="soft" className="w-full" onClick={() => genScript().catch((e) => app.toast('❌ ' + String(e.message).slice(0, 80)))} disabled={!!busy || prog !== null}>{busy === 'guion' ? <Loader2 className="animate-spin" size={17} /> : <Wand2 size={17} />} {scenes.length ? 'Regenerar guion' : 'Generar guion'} {hasLLM() ? '(IA)' : '(local)'}</Btn>
+          {scenes.map((s, i) => (
+            <Card key={s.id} className="!p-3 space-y-2">
+              <div className="flex items-center gap-2"><span className="w-7 h-7 rounded-full bg-brand/25 text-brand-soft text-xs font-bold grid place-items-center">{i + 1}</span><span className="flex-1 text-xs text-zinc-400">{catOf(s.cat).label} · ~{estDur(s, rate).toFixed(1)} s</span>
+                <button onClick={() => { setScenes((x) => x.filter((_, k) => k !== i)); app.toast('Escena eliminada'); }} className="w-11 h-11 grid place-items-center text-red-400" aria-label="Eliminar escena"><Trash2 size={17} /></button></div>
+              <textarea value={s.text} onChange={(e) => patch(i, { text: e.target.value })} rows={2} className="w-full bg-ink-700 rounded-xl p-2.5 text-[15px] outline-none border border-white/10 focus:border-brand resize-none" />
+              <input value={s.title} onChange={(e) => patch(i, { title: e.target.value })} placeholder="Texto en pantalla" className="w-full h-11 px-3 rounded-xl bg-ink-700 border border-white/10 outline-none focus:border-brand text-sm" />
+            </Card>
+          ))}
+          {!scenes.length && <p className="text-xs text-zinc-500 text-center py-3">Aún no hay escenas: pulsa «Generar guion».</p>}
+          {scenes.length > 0 && <Btn variant="ghost" className="w-full" onClick={() => setScenes((x) => [...x, { id: Math.random().toString(36).slice(2), cat: 'text', text: 'Nueva escena', title: 'Título', sub: '' }])}><Plus size={17} /> Añadir escena</Btn>}
+          <SuggestPanel phase="script" disabled={!scenes.length} />
+          {back(1)}{next(1, 'Siguiente: Estilo, voz y música', scenes.length > 0)}
+        </>)}
+      </div>
+
+      <div>
+        <Header i={2} />
+        {step === 2 && rail(2, <>
+          <Inherited items={[['Guion', `${scenes.length} escenas · ~${total.toFixed(0)} s · «${scenes[0]?.title ?? ''}»`], ['Tono', P.concept.tone], ['Formato', P.concept.aspect]]} />
+          <StaleBanner id="style" />
+          <Label>Voz en off</Label>
+
           <div><Label>Motor de voz</Label><div className="flex gap-2 overflow-x-auto"><Pill on={engine === 'web'} onClick={() => (hasTTS() ? setEngine('web') : app.toast('La voz local no está disponible en este dispositivo'))}>Nativa (Web Speech){!hasTTS() && ' ✕'}</Pill><Pill on={engine === 'tone'} onClick={() => setEngine('tone')}>Tono de prueba</Pill><Pill on={engine === 'openai'} onClick={() => (st.openaiKey ? setEngine('openai') : app.toast('Añade tu clave OpenAI en Ajustes'))}>OpenAI TTS</Pill><Pill on={engine === 'eleven'} onClick={() => (st.elevenKey ? setEngine('eleven') : app.toast('Añade tu clave ElevenLabs en Ajustes'))}>ElevenLabs</Pill></div></div>
           {!hasTTS() && <div className="flex gap-2 text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3"><Info size={16} className="shrink-0 mt-0.5" /><span><b>La voz local del navegador no está disponible en este dispositivo</b> (Android WebView no incluye <code>speechSynthesis</code>). Opciones: añade tu clave de <b>OpenAI TTS</b> o <b>ElevenLabs</b> en Ajustes (⚙) para una voz real incrustada en el vídeo, o usa el <b>Tono de prueba</b> (locución sintetizada con Web Audio) para comprobar el montaje y el auto-ducking.{!hasWebAudio() && ' Además Web Audio tampoco está disponible: el vídeo saldrá sin audio.'}</span></div>}
           <div><Label>Idioma</Label><div className="flex gap-2 overflow-x-auto">{[['es', 'Español'], ['en', 'English'], ['pt', 'Português'], ['fr', 'Français']].map(([k, l]) => <Pill key={k} on={lang === k} onClick={() => setLang(k)}>{l}</Pill>)}</div></div>
@@ -331,13 +395,8 @@ export default function Montage({ active }: { active: boolean }) {
           <Btn variant="ghost" className="w-full" onClick={previewVoice} disabled={previewing === 'voz'}>{previewing === 'voz' ? <Loader2 className="animate-spin" size={17} /> : <Volume2 size={17} />} Preescuchar</Btn>
           {engine === 'web' && <div className="flex gap-2 text-[11px] text-amber-300/90 bg-amber-500/10 rounded-xl p-2.5"><Info size={14} className="shrink-0 mt-0.5" /><span>Los navegadores no permiten grabar la voz nativa dentro del archivo. Sonará en directo durante el render; para incrustarla usa OpenAI o ElevenLabs.</span></div>}
           {engine === 'web' && <Switch on={speakLive} onChange={setSpeakLive} label="Hablar durante el render" />}
-          <Btn variant="primary" className="w-full" onClick={() => setStep(2)}>Siguiente: Música</Btn>
-        </>)}
-      </div>
+          <Label>Música</Label>
 
-      <div>
-        <Header i={2} icon={Music2} title="Música" sub={`${TRACKS.find((t) => t.id === track)?.name ?? 'Sin música'}${duck ? ' · auto-ducking' : ''}`} />
-        {step === 2 && rail(2, <>
           <div className="grid grid-cols-1 gap-2">
             <button onClick={() => setTrack('none')} className={`min-h-[52px] rounded-2xl px-4 text-left font-semibold border-2 ${track === 'none' ? 'border-brand bg-brand/10' : 'border-transparent bg-ink-700'}`}>Sin música</button>
             {TRACKS.map((t) => (
@@ -351,27 +410,46 @@ export default function Montage({ active }: { active: boolean }) {
           <Switch on={duck} onChange={setDuck} label="Auto-Ducking" hint="Baja la música mientras habla la locución" />
           {duck && <Slider label="Nivel de la música al hablar" value={duckLevel} min={0.05} max={0.6} step={0.05} onChange={setDuckLevel} fmt={(v) => Math.round(v * 100) + '%'} />}
           <Switch on={captions} onChange={setCaptions} label="Subtítulos dinámicos (estilo CapCut)" hint="Palabra activa resaltada al ritmo de la locución, con contorno y sombra" />
-          <div><Label>Color grading</Label><div className="flex gap-2 overflow-x-auto">{GRADES.map((gr) => <Pill key={gr.id} on={st.grade === gr.id} onClick={() => setSettings({ grade: gr.id })}>{gr.label}</Pill>)}</div></div>
+          <div><Label>Color grading</Label><div className="flex gap-2 overflow-x-auto">{GRADES.map((gr) => <Pill key={gr.id} on={grade === gr.id} onClick={() => setGrade(gr.id)}>{gr.label}</Pill>)}</div></div>
           <div><Label>Transición entre escenas</Label><div className="flex gap-2"><Pill on={trans === 'cross'} onClick={() => setTrans('cross')} className="flex-1">Fundido encadenado</Pill><Pill on={trans === 'zoom'} onClick={() => setTrans('zoom')} className="flex-1">Zoom con desenfoque</Pill></div></div>
-          <Btn variant="primary" className="w-full" onClick={() => setStep(3)}>Siguiente: Render final</Btn>
+          <SuggestPanel phase="style" />
+          {back(2)}{next(2, 'Siguiente: Generación')}
+        </>)}
+      </div>
+
+      <div>
+        <Header i={3} />
+        {step === 3 && rail(3, <>
+          <Inherited items={[['Guion', `${scenes.length} escenas · ~${total.toFixed(0)} s`], ['Estilo', `${GRADES.find((g) => g.id === grade)?.label} · transición ${trans === 'zoom' ? 'zoom' : 'fundido'}${captions ? ' · subtítulos' : ''}`], ['Audio', `${engine === 'tone' ? 'locución sintetizada' : engine === 'web' ? 'voz del sistema' : engine === 'openai' ? 'OpenAI TTS' : 'ElevenLabs'} · ${TRACKS.find((t) => t.id === track)?.name ?? 'sin música'}`], ['Look', P.style.look]]} />
+          <StaleBanner id="generate" />
+          <p className="text-xs text-zinc-400">Se descargan/generan los clips, se mezcla la voz con la música (auto-ducking) y se graba en tiempo real (~{total.toFixed(0)} s). Mantén la pantalla encendida.</p>
+          {prog !== null && <Progress value={prog} label={busy ?? ''} />}
+          <Btn variant="hot" className="w-full min-h-[52px]" onClick={() => renderFinal().catch((e) => app.toast('❌ ' + String(e.message).slice(0, 90)))} disabled={prog !== null || !scenes.length || !!busy}>{prog !== null ? <Loader2 className="animate-spin" size={18} /> : <Film size={18} />} {result ? 'Volver a generar vídeo' : 'Generar vídeo'}</Btn>
+          {result && <div className="space-y-2"><div className="text-xs font-bold text-emerald-300 flex gap-1.5"><Check size={15} /> Vista previa: {result.name}</div><BlobVideo blob={result.blob} poster={result.thumb} className="rounded-2xl overflow-hidden max-h-[38dvh]" label="Vista previa" /></div>}
+          <SuggestPanel phase="generate" />
+          {back(3)}{next(3, 'Siguiente: Exportación', !!result)}
         </>)}
       </div>
 
       <div className="pb-24">
-        <Header i={3} icon={Film} title="Render final" sub="Vídeo + voz + música + subtítulos" />
-        {step === 3 && rail(3, <>
-          <p className="text-xs text-zinc-400">Se ensamblan escenas, locución, música y subtítulos en un único archivo grabado en tiempo real (~{total.toFixed(0)} s). Mantén la pantalla encendida.</p>
-          {prog !== null && <Progress value={prog} label={busy ?? ''} />}
-          <Btn variant="hot" className="w-full min-h-[52px]" onClick={() => renderFinal().catch(() => {})} disabled={prog !== null || !scenes.length}><Film size={18} /> Renderizar vídeo final</Btn>
-          {result && (
-            <Card className="space-y-2 border-emerald-500/30">
+        <Header i={4} />
+        {step === 4 && rail(4, <>
+          <Inherited items={[['Vídeo', result ? `${(result.duration ?? P.generate.seconds ?? 0).toFixed(0)} s · ${(result.blob.size / 1048576).toFixed(2)} MB · ${result.mime.replace('video/', '')}` : '—'], ['Metraje', mediaInfo], ['Estilo', `${GRADES.find((g) => g.id === grade)?.label} · ${P.concept.aspect}`]]} />
+          <StaleBanner id="export" />
+          {!result ? <p className="text-sm text-zinc-500">Genera el vídeo primero.</p> : (
+            <Card className="space-y-3 border-emerald-500/30">
               <div className="text-sm font-bold text-emerald-400 flex items-center gap-2"><Check size={17} /> {result.name}</div>
+              <div><Label>Nombre del archivo</Label><input value={P.export.fileName} onChange={(e) => setPhase('export', { fileName: e.target.value })} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 outline-none focus:border-brand text-sm" /></div>
               <div className="grid grid-cols-2 gap-2">
                 <Btn variant="primary" onClick={() => app.openReview(result)}><Share2 size={17} /> Revisar y guardar</Btn>
                 <Btn variant="soft" onClick={() => app.sendToFFmpeg(result)}><Scissors size={17} /> FFmpeg</Btn>
               </div>
+              {P.export.saved && <p className="text-[11px] text-emerald-300">✓ Ya lo guardaste en tu galería.</p>}
             </Card>
           )}
+          <SuggestPanel phase="export" disabled={!result} />
+          {back(4)}
+          <Btn variant="ghost" className="w-full text-red-300" onClick={() => { if (window.confirm('¿Empezar un proyecto nuevo? Se borrarán idea, guion y ajustes del proyecto actual (los vídeos de la galería se conservan).')) { resetProject(); resetPipe(); setPhases(PHASES0.map((p) => ({ ...p }))); app.toast('Proyecto nuevo'); } }}><Plus size={16} /> Nuevo proyecto</Btn>
         </>)}
       </div>
     </div>
