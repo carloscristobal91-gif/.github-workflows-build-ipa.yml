@@ -8,13 +8,18 @@ import { ASPECTS, type VideoItem } from '../types';
 import { catOf, PALETTES, type Block, type CatId } from '../lib/blocks';
 import { drawBlock } from '../lib/blockRender';
 import { drawMotionScene, motionTransition, transFor, ART_LABEL, ART_DESC, pickArt } from '../lib/motion';
+import { exportDeterministicMp4, canEncodeMp4 } from '../video/deterministicMp4Exporter';
+import { themeForMood, THEMES, THEME_LABEL, previewTheme, type Mood, type MusicTheme } from '../audio/thematicMusicEngine';
+import { moodFor, defaultCharacters, defaultVocal, offlineContinuation, rosterText, isMood } from '../lib/story';
+import { normChar, type CharacterDesign } from '../lib/characters';
+import { sanitizeNarration } from '../lib/text';
 import { buildMix, decode, type VoiceClip } from '../lib/audio';
 import { clearMusic, loadMusic, musicBuffer, setMusic } from '../lib/music';
 import { nativeSpeak, nativeTtsProblem, nativeTtsSupported, nativeVoices, type NativeVoice } from '../lib/nativeTts';
 import { hasWebAudio, newAudioContext } from '../lib/caps';
 import { elevenTTS, geminiTTS, llmJSON, openaiTTS, useAiStatus } from '../lib/apiClient';
-import { GEMINI_VOICES, ELEVEN_DEFAULT, ELEVEN_PREMADE, getSettings, hasLLMKey, llmProviderNow, premadeVoiceOr, useSettings } from '../lib/settings';
-import { runFor, startRecording } from '../lib/recorder';
+import { castVoice, GEMINI_VOICES, ELEVEN_DEFAULT, ELEVEN_PREMADE, getSettings, hasLLMKey, llmProviderNow, premadeVoiceOr, useSettings } from '../lib/settings';
+import { lastRecording, runFor, startRecording } from '../lib/recorder';
 import { registerAgent } from '../lib/agents';
 import { PHASES, acceptStale, addSuggestion, getProject, isStale, lockReason, markDone, resetProject, setCur, setPhase, useP, useProject, userContext, type MScene, type Focus, type PhaseId as PId } from '../lib/project';
 import SuggestPanel from '../components/SuggestPanel';
@@ -111,7 +116,7 @@ export default function Montage({ active }: { active: boolean }) {
   const curPal = () => { const pi = getProject().style.pal; return PALETTES[pi >= 0 && pi < PALETTES.length ? pi : palIdx()]; };
   /** Motion graphics vectoriales locales (fondo animado + ilustración + tipografía cinética) */
   const fallbackFrame = (g: CanvasRenderingContext2D, i: number, lt: number, d: number) => {
-    const s = S.current.scenes[i]; drawMotionScene(g, w, h, lt, d, { title: s.title || s.text.split(/\s+/).slice(0, 5).join(' '), sub: s.sub, text: s.text, kw: s.kw, art: s.art, pose: s.pose, prop: s.prop, cstyle: s.cstyle }, { pal: curPal(), idx: i, total: S.current.scenes.length });
+    const s = S.current.scenes[i]; drawMotionScene(g, w, h, lt, d, { title: s.title || s.text.split(/\s+/).slice(0, 5).join(' '), sub: s.sub, text: s.text, kw: s.kw, art: s.art, pose: s.pose, prop: s.prop, cstyle: s.cstyle, characters: s.characters }, { pal: curPal(), idx: i, total: S.current.scenes.length });
   };
 
   // Composición de un fotograma: metraje real + Ken Burns + transición + grading + subtítulos CapCut
@@ -134,7 +139,7 @@ export default function Montage({ active }: { active: boolean }) {
     else one(i, lt, { zoomMul: 1, blur: 0, alpha: 1 });
     if (vis[i] || vis.some(Boolean)) finish(g, w, h, grade, frameNo.current);
     const s = sc[i];
-    if (S.current.captions && s.text && !(i > 0 && lt < 0.15)) { const c = captionAt(s.text, lt, d); if (c) popCaption(g, w, h, c.words, c.active, c.pop); }
+    if (S.current.captions && s.text && !(i > 0 && lt < 0.15)) { const vd = pipe.current.clips?.[i]?.duration; const c = captionAt(sanitizeNarration(s.text), lt, d, 0.25, vd); if (c) popCaption(g, w, h, c.words, c.active, c.pop); }
     if (!vis[i] && s.cat !== 'subs' && false) void 0;
     const fi = Math.min(t / 0.35, 1), fo = Math.min((durs.reduce((a, b) => a + b, 0) - t) / 0.45, 1); const f = Math.min(fi, fo);
     if (f < 1) { g.save(); g.globalAlpha = 1 - Math.max(0, f); g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.restore(); }
@@ -154,20 +159,25 @@ export default function Montage({ active }: { active: boolean }) {
 
   // ---------- Fase 1: guion
   /** ETAPA 1 · Analizar idea: propone un storyboard editable. No renderiza ni guarda nada. */
-  const genScript = async (text = idea): Promise<string> => {
+  const continueStory = () => genScript(S.current.idea || idea, true).then(() => { setUi(1); app.toast(`Parte ${getProject().concept.part} lista para revisar`); }).catch((e) => app.toast('❌ ' + String(e.message).slice(0, 80)));
+  useEffect(() => { const h = () => { app.closeReview(); continueStory(); }; window.addEventListener('avs:continue-story', h); return () => window.removeEventListener('avs:continue-story', h); }); // eslint-disable-line
+  const genScript = async (text = idea, cont = false): Promise<string> => {
     if (!text.trim()) { app.toast('Escribe o dicta tu idea'); throw new Error('Falta la idea'); }
     setIdea(text); S.current.idea = text; setBusy('analizando'); setPh('script', { state: 'run', err: undefined, engine: undefined, detail: undefined });
     try {
-      let sc: MScene[]; let eng = 'Estructurador local'; let cat = ''; let tone = ''; setAiErr(null);
+      let sc: MScene[]; let eng = 'Estructurador local'; let cat = ''; let tone = ''; setAiErr(null); const c0 = getProject().concept; const part = cont ? (c0.part || 1) + 1 : 1; let mood: Mood = moodFor(text, c0.focus ?? 'auto', c0.category); let roster: CharacterDesign[] = cont ? c0.roster : []; let summary = ''; let plot = '';
+      if (cont) mood = c0.mood;
       const prov = llmProviderNow();
       if (prov && !alt.current.script) {
         const provName = prov === 'gemini' ? 'Gemini' : 'OpenAI'; eng = provName;
         try {
           const arts = Object.keys(ART_LABEL).join('|'), poses = POSES.join('|'), styles = STYLES.join('|'), props = PROPS.filter((x) => x !== 'none').join('|');
-          const r = await llmJSON(orchestratorPrompt(getProject().concept.focus ?? 'auto', { arts, poses, styles, props }), `PETICIÓN DEL USUARIO: ${text}` + (userContext() ? '\n' + userContext() : ''), { temperature: 0.9 });
+          const r = await llmJSON(orchestratorPrompt(getProject().concept.focus ?? 'auto', { arts, poses, styles, props, cont: cont ? { part, summary: c0.summary || c0.analyzed, state: c0.storyState || 'continúa la historia', roster: rosterText(c0.roster) } : undefined }), `PETICIÓN DEL USUARIO: ${text}` + (userContext() ? '\n' + userContext() : ''), { temperature: 0.9 });
           const arr = (r.scenes ?? r.escenas ?? r); if (!Array.isArray(arr) || !arr.length) throw new Error('La IA no devolvió escenas');
           sc = arr.slice(0, 8).map((x: any, i: number) => ({ id: Math.random().toString(36).slice(2), text: String(x.narration ?? x.narracion ?? ''), title: String(x.title ?? x.titulo ?? ''), sub: String(x.sub ?? ''), cat: (i === 0 ? 'intro' : 'text') as CatId, art: ART_LABEL[x.art as keyof typeof ART_LABEL] ? String(x.art) : undefined, pose: isPose(x.characterPose) ? x.characterPose : undefined, prop: isProp(x.sceneProp) ? x.sceneProp : undefined, cstyle: isStyle(x.characterStyle) ? x.characterStyle : undefined, kw: x.keywords ? String(x.keywords) : undefined }));
-          cat = String(r.category ?? ''); tone = String(r.tone ?? '');
+          cat = String(r.category ?? ''); tone = String(r.tone ?? ''); if (!cont && isMood(r.mood)) mood = r.mood; summary = String(r.summary ?? ''); plot = String(r.plotState ?? '');
+          if (Array.isArray(r.characters) && r.characters.length) roster = r.characters.slice(0, 3).map((c: any, k: number) => normChar(c, k)); else if (!roster.length) roster = defaultCharacters(text, mood);
+          sc.forEach((x, i) => { x.vocalDirection = String((arr[i] as any)?.vocalDirection ?? '') || defaultVocal(mood, i); x.characters = roster; });
         } catch (e: any) {
           const ex = explainError(e, provName); const raw = String(e?.message ?? e);
           logAdd('error', 'montage', `Analizar idea · ${provName} falló: ${raw}`, provName);
@@ -176,11 +186,12 @@ export default function Montage({ active }: { active: boolean }) {
           app.toast('❌ ' + detail.slice(0, 90)); throw new Error(detail);
         }
       } else {
-        const a = analyzeLocal(text, undefined, getProject().concept.focus ?? 'auto'); sc = a.scenes; cat = a.category; tone = a.tone; eng = a.engine;
+        const a = analyzeLocal(text, undefined, getProject().concept.focus ?? 'auto'); sc = a.scenes; cat = a.category; tone = a.tone; eng = a.engine; if (!cont) mood = moodFor(text, c0.focus ?? 'auto', cat); else sc = offlineContinuation(part, c0.summary || c0.analyzed, c0.storyState, c0.roster, mood);
+        if (!roster.length) roster = defaultCharacters(text, mood); sc.forEach((x, i) => { x.vocalDirection = x.vocalDirection || defaultVocal(mood, i); x.characters = roster; }); summary = summary || sc.map((x) => x.text).join(' ').slice(0, 220); plot = plot || sc[sc.length - 1]?.text || '';
         if (!prov) { app.toast('Sin clave de IA: uso el generador offline de curiosidades'); logAdd('warn', 'montage', 'No hay clave de Gemini/OpenAI guardada en Ajustes: storyboard creado con el generador offline (curiosidades por tema)'); }
         else logAdd('info', 'montage', 'Generador offline elegido manualmente (hay clave de IA, pero esta vez no se usa)');
       }
-      setScenes(sc); S.current.scenes = sc; setResult(null); markDone('concept'); setPhase('concept', { category: cat, analyzed: text, ...(tone ? { tone } : {}) }, false); setPhase('script', { topic: topicOf(text) }, false); markDone('script'); pipe.current = { ...pipe.current, blobs: {}, clips: null, durs: null, music: null };
+      setScenes(sc); S.current.scenes = sc; setResult(null); markDone('concept'); setPhase('concept', { category: cat, analyzed: text, mood, part, summary: summary || sc.map((x) => x.text).join(' ').slice(0, 220), storyState: plot || sc[sc.length - 1]?.text || '', roster, ...(tone ? { tone } : {}) }, false); setPhase('script', { topic: topicOf(text) }, false); markDone('script'); pipe.current = { ...pipe.current, blobs: {}, clips: null, durs: null, music: null };
       setPh('script', { state: 'ok', engine: eng, detail: `${sc.length} escenas` }); logAdd('ok', 'montage', `Storyboard listo: ${sc.length} escenas (${eng}) · categoría ${cat || 'general'}`, eng);
       return `Storyboard de ${sc.length} escenas`;
     } finally { setBusy(null); }
@@ -209,13 +220,16 @@ export default function Montage({ active }: { active: boolean }) {
   };
 
   // ---------- Fase 3: voz + música
+  const geminiVoiceNow = () => { const v = getProject().style.geminiVoice; return !v || v === 'auto' ? castVoice(getProject().concept.mood) : v; };
   const ttsBlob = async (text: string, eng: 'gemini' | 'openai' | 'eleven', i = -1) => {
-    if (eng === 'gemini') return geminiTTS(text, getProject().style.geminiVoice || 'Kore', { delivery: getProject().style.delivery ?? 'dynamic' });
+    if (eng === 'gemini') return geminiTTS(text, geminiVoiceNow(), { delivery: getProject().style.delivery ?? 'dynamic', mood: getProject().concept.mood, vocalDirection: i >= 0 ? S.current.scenes[i]?.vocalDirection : undefined });
     if (eng === 'openai') return openaiTTS(text, oaVoice, rate);
     const sc = S.current.scenes; const st0 = getProject().style; // previous_text / next_text = locución de las escenas vecinas (entonación continua)
     return elevenTTS(text, undefined, { previous_text: i > 0 ? sc[i - 1]?.text : undefined, next_text: i >= 0 ? sc[i + 1]?.text : undefined, delivery: st0.delivery ?? 'dynamic', rate: st0.rate ?? 1 });
   };
   const ENGN = { gemini: 'Gemini TTS (expresiva)', openai: 'OpenAI TTS', eleven: 'ElevenLabs', native: 'Voz de Android (nativa)', none: 'Sin locución' } as const;
+  /** Duración = AudioBuffer.duration (decodeAudioData) + 0,35 s. Nunca HTMLAudioElement.duration. */
+  const sceneDur = (b: AudioBuffer, i: number) => { const d = Number.isFinite(b.duration) && b.duration > 0.2 ? b.duration + 0.35 : estDur(S.current.scenes[i], S.current.rate); return d; };
   const audioPhase = async () => {
     const sc = S.current.scenes; const rt = S.current.rate; const lg = S.current.lang; setVoiceNote(null);
     const pick = S.current.engine; let eng: 'gemini' | 'eleven' | 'openai' | 'native' | 'none' = pick === 'auto' ? autoEngine() : pick;
@@ -239,22 +253,24 @@ export default function Montage({ active }: { active: boolean }) {
     if (eng === 'none') sc.forEach((s0, i) => { durs[i] = estDur(s0, rt); });
     else if (eng === 'native') { // el motor de Android sintetiza en cola: se mantiene secuencial
       for (let i = 0; i < sc.length; i++) {
+        if (!sanitizeNarration(sc[i].text)) { durs[i] = userClips.current.get(sc[i].id)?.dur ?? 4; continue; }
         let b: AudioBuffer;
-        try { b = await nativeSpeak(sc[i].text, lg, rt, S.current.pitch, S.current.nativeVoice); } catch (e: any) { if (e instanceof ApiError) throw e; throw new ApiError('tts', `${name}: ${e?.message ?? e}`, undefined, name); }
-        clips[i] = b; durs[i] = Math.max(2.6, b.duration + 0.9); setPh('audio', { detail: `locución ${i + 1}/${sc.length}` }); setProg(0.3 + ((i + 1) / sc.length) * 0.2);
+        try { b = await nativeSpeak(sanitizeNarration(sc[i].text), lg, rt, S.current.pitch, S.current.nativeVoice); } catch (e: any) { if (e instanceof ApiError) throw e; throw new ApiError('tts', `${name}: ${e?.message ?? e}`, undefined, name); }
+        clips[i] = b; durs[i] = sceneDur(b, i); setPh('audio', { detail: `locución ${i + 1}/${sc.length}` }); setProg(0.3 + ((i + 1) / sc.length) * 0.2);
       }
     } else { // Gemini / ElevenLabs / OpenAI: todas las escenas EN PARALELO, con caché en memoria y reintento ante 429/503
-      const stl = getProject().style; const voice = eng === 'gemini' ? stl.geminiVoice || 'Kore' : eng === 'eleven' ? premadeVoiceOr(getSettings().elevenVoice) : stl.oaVoice;
+      const stl = getProject().style; const voice = eng === 'gemini' ? geminiVoiceNow() : eng === 'eleven' ? premadeVoiceOr(getSettings().elevenVoice) : stl.oaVoice;
       let done = 0, hits = 0; const n = sc.length; const tick = () => { setPh('audio', { detail: `Generando locuciones en paralelo (${done}/${n})...${hits ? ` · ${hits} desde caché` : ''}` }); setProg(0.3 + (done / n) * 0.2); }; tick();
       const one = async (i: number) => {
-        const text = sc[i].text.trim(); const key = `${eng}_${voice}|${stl.delivery ?? 'dynamic'}|${stl.rate ?? 1}_${text}`; let b = ttsCache.get(key);
+        const text = sanitizeNarration(sc[i].text); if (!text) { durs[i] = userClips.current.get(sc[i].id)?.dur ?? 4; done++; tick(); return; } const key = `${eng}_${voice}|${stl.delivery ?? 'dynamic'}|${stl.rate ?? 1}|${getProject().concept.mood}|${sc[i].vocalDirection ?? ''}_${text}`; let b = ttsCache.get(key);
         if (b) hits++;
-        else { try { b = await retryTts(async () => decode(await ttsBlob(sc[i].text, eng as 'gemini' | 'eleven' | 'openai', i))); } catch (e: any) { if (e instanceof ApiError) throw e; throw new ApiError('tts', `${name}: ${e?.message ?? e}`, undefined, name); } ttsCache.set(key, b); }
-        clips[i] = b; durs[i] = Math.max(2.6, b.duration + 0.9); done++; tick();
+        else { try { b = await retryTts(async () => decode(await ttsBlob(text, eng as 'gemini' | 'eleven' | 'openai', i))); } catch (e: any) { if (e instanceof ApiError) throw e; throw new ApiError('tts', `${name}: ${e?.message ?? e}`, undefined, name); } ttsCache.set(key, b); }
+        clips[i] = b; durs[i] = sceneDur(b, i); done++; tick();
       };
       await runPool(sc.map((_, i) => () => one(i)), eng === 'gemini' ? 8 : 3);
     }
-    const total = durs.reduce((a, b) => a + b, 0); const mname = getProject().style.musicName; setPh('audio', { detail: mname ? 'preparando música…' : 'sin música' });
+    { const tot0 = durs.reduce((a, b) => a + b, 0), minTot = Math.max(12, sc.length * 2.4); if (tot0 < minTot && clips.some(Boolean)) { const k = minTot / tot0; logAdd('warn', 'montage', `Duración total ${tot0.toFixed(1)}s < mínimo ${minTot.toFixed(1)}s: se amplía`); for (let i = 0; i < durs.length; i++) durs[i] *= k; } }
+    const total = durs.reduce((a, b) => a + b, 0); durs.forEach((d, i) => logAdd('info', 'montage', `Escena ${i + 1}: ${(clips[i]?.duration ?? d).toFixed(1)}s`)); logAdd('info', 'montage', `Total: ${total.toFixed(1)}s`); const mname = getProject().style.musicName; setPh('audio', { detail: mname ? 'preparando música…' : 'sin música' });
     let music: AudioBuffer | null = null;
     if (mname) { try { music = await musicBuffer(); } catch (e: any) { logAdd('warn', 'montage', 'No se pudo decodificar la música: ' + e?.message); } if (!music) { app.toast('⚠ No se pudo usar el archivo de música: el vídeo llevará solo la voz'); setMusicName(''); } }
     pipe.current.music = music; pipe.current.clips = clips; pipe.current.durs = durs; pipe.current.audioEng = eng;
@@ -263,6 +279,10 @@ export default function Montage({ active }: { active: boolean }) {
   };
 
   // ---------- Fase 4: composición y render
+  const userClips = useRef<Map<string, { blob: Blob; name: string; kind: 'video' | 'image'; dur: number }>>(new Map());
+  useEffect(() => { const h = (e: Event) => { const it: any = (e as CustomEvent).detail; if (!it?.blob) return; const id = Math.random().toString(36).slice(2); userClips.current.set(id, { blob: it.blob, name: it.name, kind: it.kind === 'image' ? 'image' : 'video', dur: it.duration || 4 }); setScenes((x) => [...x, { id, text: '', title: String(it.name).slice(0, 40), sub: 'Clip propio', cat: 'text' as CatId, vocalDirection: '' }]); app.setTab('montage'); setUi(1); app.toast('Clip añadido como nueva escena de Montage (añade texto de locución si quieres voz)'); }; window.addEventListener('avs:use-in-montage', h); return () => window.removeEventListener('avs:use-in-montage', h); }); // eslint-disable-line
+  const stopThemePrev = useRef<(() => void) | null>(null);
+  const themeNow = (): MusicTheme | null => { const t = getProject().style.musicTheme; if (t === 'none') return null; if (t && t !== 'auto') return t; return themeForMood(getProject().concept.mood); };
   const renderPhase = async (): Promise<VideoItem> => {
     if (!canRecord()) throw new ApiError('record', recordError());
     const sc = S.current.scenes; if (!pipe.current.durs || !pipe.current.clips) throw new Error('Falta el audio: reintenta el paso 3');
@@ -272,19 +292,32 @@ export default function Montage({ active }: { active: boolean }) {
     setPh('render', { state: 'run', err: undefined, engine: 'Canvas + MediaRecorder', detail: 'cargando clips…' }); rendering.current = true; stopFlag.current = { cancelled: false }; app.play(null); app.setBusy('montage', true); setProg(0.5);
     const vis: (Visual | null)[] = []; const timers: number[] = []; let mix: ReturnType<typeof buildMix> | null = null;
     try {
-      for (const s of sc) { const b = pipe.current.blobs[s.id]; vis.push(b ? await loadVisual(b.blob, b.engine, b.kind) : null); }
+      for (const s of sc) { const uc = userClips.current.get(s.id); const b = uc ? { blob: uc.blob, engine: 'Clip propio', kind: uc.kind } : pipe.current.blobs[s.id]; vis.push(b ? await loadVisual(b.blob, b.engine, b.kind) : null); }
       const vc: VoiceClip[] = clips.map((b, i) => (b ? { buffer: b, at: starts[i] + 0.25 } : null)).filter(Boolean) as VoiceClip[];
-      mix = buildMix(music, vc, { duck, duckLevel, musicVol, total }); await mix.ctx.resume();
-      const nAudio = mix.stream.getAudioTracks().length; logAdd(nAudio ? 'ok' : 'error', 'render', `Pista de audio mezclada: ${nAudio} (voz ${vc.length} + música ${music ? 'sí' : 'no'})`);
-      lastIdx.current = -1; setPh('render', { detail: 'grabando…' });
-      const rec = startRecording(cv, 30, mix.stream, getProject().generate.lowBitrate ? 3_000_000 : 6_000_000, alt.current.render); mix.start();
-      await runFor(total + 0.3, (t) => compose(g, Math.min(t, total - 0.001), durs, vis), (p) => { setProg(0.5 + p * 0.48); setPh('render', { detail: `${Math.round(p * 100)} %` }); }, stopFlag.current);
+      const theme = music ? null : themeNow(); let blob: Blob, mimeOut = 'video/mp4', outSecs = total;
+      const useDet = !alt.current.render && (await canEncodeMp4(cv.width, cv.height));
+      if (useDet) {
+        setPh('render', { engine: 'WebCodecs H.264 + AAC (MP4 determinista)', detail: 'codificando…' }); logAdd('info', 'render', 'Exportador determinista: 30 fps, avc1.42001f + mp4a.40.2');
+        const hasVid = vis.some((v) => v?.kind === 'video');
+        const r = await exportDeterministicMp4({ canvas: cv, width: cv.width, height: cv.height, total, voices: vc, mix: { total, vol: musicVol, theme, musicFile: music, sceneStarts: starts, duck },
+          drawFrame: async (t) => { if (hasVid) { let acc = 0, i = 0; while (i < sc.length - 1 && t >= acc + durs[i]) { acc += durs[i]; i++; } const v = vis[i]; if (v?.kind === 'video') { const el = v.el as HTMLVideoElement; const tt = (t - acc) % Math.max(0.1, el.duration || 1); await new Promise<void>((res) => { const to = setTimeout(res, 250); el.onseeked = () => { clearTimeout(to); res(); }; try { el.currentTime = tt; } catch { res(); } }); } } compose(g, Math.min(t, total - 0.001), durs, vis); },
+          onProgress: (p, m) => { setProg(0.5 + p * 0.48); setPh('render', { detail: m }); }, log: (m) => logAdd('info', 'render', m) });
+        blob = r.blob; outSecs = r.seconds; mimeOut = 'video/mp4'; lastRecording.mime = 'video/mp4;codecs=avc1.42001f,mp4a.40.2'; lastRecording.audio = 'mix'; lastRecording.w = cv.width; lastRecording.h = cv.height;
+      } else {
+        logAdd('warn', 'render', 'WebCodecs H.264/AAC no disponible: se usa MediaRecorder (se guarda con la extensión real del formato grabado)');
+        mix = buildMix(music, vc, { duck, duckLevel, musicVol, total, theme }); await mix.ctx.resume();
+        const nAudio = mix.stream.getAudioTracks().length; logAdd(nAudio ? 'ok' : 'error', 'render', `Pista de audio mezclada: ${nAudio} (voz ${vc.length} + música ${music ? 'archivo' : theme ?? 'no'})`);
+        lastIdx.current = -1; setPh('render', { engine: 'Canvas + MediaRecorder (respaldo)', detail: 'grabando…' });
+        const rec = startRecording(cv, 30, mix.stream, getProject().generate.lowBitrate ? 3_000_000 : 6_000_000, alt.current.render); mix.start(); const c0 = mix.ctx.currentTime;
+        // reloj verdadero del AudioContext (no performance.now): el vídeo no se desfasa del audio
+        await new Promise<void>((res) => { const loop = () => { const t = mix!.ctx.currentTime - c0 - 0.1; if (stopFlag.current.cancelled || t >= total + 0.3) { res(); return; } if (t >= 0) { compose(g, Math.min(t, total - 0.001), durs, vis); setProg(0.5 + Math.min(1, t / total) * 0.48); setPh('render', { detail: `${Math.round(Math.min(1, t / total) * 100)} %` }); } requestAnimationFrame(loop); }; requestAnimationFrame(loop); });
+        setPh('render', { detail: 'terminando audio…' }); await mix.ended(4000); await new Promise((r) => setTimeout(r, 400));
+        blob = await rec.stop(); mix.stop(); mix = null; mimeOut = rec.mime.split(';')[0] || 'video/webm';
+      }
       timers.forEach(clearTimeout);
-      setPh('render', { detail: 'terminando audio…' }); await mix.ended(4000); await new Promise((r) => setTimeout(r, 400)); // la animación Y el último audio han terminado + 400 ms de margen
-      const blob = await rec.stop(); mix.stop(); mix = null;
       if (stopFlag.current.cancelled) throw new Error('Render cancelado');
-      const it = await app.addVideo({ blob, name: `Montage · ${S.current.idea.slice(0, 30) || 'vídeo'}`, source: 'montage', duration: total });
-      setPhase('generate', { videoId: it.id, engine: [...new Set(Object.values(pipe.current.blobs).map((b) => b.engine.split(' ')[0] + ' ' + (b.engine.split(' ')[1] ?? '')))].join(' + ') || 'Local (gráficos Canvas)', seconds: total }, false); markDone('generate'); setPhase('export', { saved: false, fileName: getProject().export.fileName || (getProject().concept.title || getProject().concept.idea).replace(/[^\p{L}\p{N} ]+/gu, '').trim().replace(/\s+/g, '_').slice(0, 40) }, false); setProg(1); setPh('render', { state: 'ok', detail: `${(blob.size / 1048576).toFixed(1)} MB · ${rec.mime.split(';')[0]}` }); logAdd('ok', 'render', `Render completo: ${(blob.size / 1048576).toFixed(2)} MB (${rec.mime})`); return it;
+      const it = await app.addVideo({ blob, name: `Montage · ${S.current.idea.slice(0, 30) || 'vídeo'}`, source: 'montage', duration: outSecs });
+      setPhase('generate', { videoId: it.id, engine: [...new Set(Object.values(pipe.current.blobs).map((b) => b.engine.split(' ')[0] + ' ' + (b.engine.split(' ')[1] ?? '')))].join(' + ') || 'Local (gráficos Canvas)', seconds: total }, false); markDone('generate'); setPhase('export', { saved: false, fileName: getProject().export.fileName || (getProject().concept.title || getProject().concept.idea).replace(/[^\p{L}\p{N} ]+/gu, '').trim().replace(/\s+/g, '_').slice(0, 40) }, false); setProg(1); setPh('render', { state: 'ok', detail: `${outSecs.toFixed(1)}s · ${(blob.size / 1048576).toFixed(1)} MB · ${mimeOut}` }); logAdd('ok', 'render', `Render completo: ${(blob.size / 1048576).toFixed(2)} MB (${mimeOut})`); return it;
     } finally {
       timers.forEach(clearTimeout); try { mix?.stop(); } catch { /* */ }
       vis.forEach((v) => v?.dispose()); // libera blob URLs y decodificadores al terminar cada render
@@ -404,6 +437,7 @@ export default function Montage({ active }: { active: boolean }) {
           <div><Label>Enfoque creativo <span className="text-zinc-500 normal-case font-normal">(opcional)</span></Label>
             <div className="flex gap-2 overflow-x-auto pb-1" role="radiogroup" aria-label="Enfoque creativo">{(Object.keys(FOCUS_LABEL) as Focus[]).map((f) => <Pill key={f} on={(P.concept.focus ?? 'auto') === f} onClick={() => setPhase('concept', { focus: f })}>{FOCUS_LABEL[f]}</Pill>)}</div>
             <p className="text-[11px] text-zinc-500 mt-1">{FOCUS_HINT[P.concept.focus ?? 'auto']}. Es solo una guía: puedes escribir cualquier cosa.</p></div>
+          {((P.concept.focus === 'historia' || P.concept.focus === 'ficcion') || /historia|lore|terror|ficci[oó]n|cuento|leyenda/i.test(idea)) && (<div><Label>Alcance de la historia</Label><div className="grid grid-cols-1 gap-2" role="radiogroup" aria-label="Alcance de la historia"><Pill on={P.concept.scope !== 'chapters'} onClick={() => setPhase('concept', { scope: 'full', part: 1 })}>📖 Historia completa (resumida)</Pill><Pill on={P.concept.scope === 'chapters'} onClick={() => setPhase('concept', { scope: 'chapters', part: 1 })}>🎬 Por capítulos (Parte 1, 2, 3...)</Pill></div></div>)}
           <Btn variant="soft" className="w-full min-h-[52px]" onClick={() => app.setSamplesOpen(true)}><Sparkles size={18} /> Elegir un ejemplo</Btn>
           {noAI ? <Note><b>Sin clave de IA:</b> «Analizar idea» usará el generador offline de curiosidades (videojuegos, cine, ciencia, espacio, psicología, historia). Para un guion redactado por IA con datos reales de tu tema, pega tu clave de Gemini u OpenAI en Ajustes (⚙) y pulsa «Probar conexión IA».</Note> : <Note tone="sky"><b>IA activa:</b> «Analizar idea» llamará a {llmProviderNow() === 'gemini' ? `Gemini (${st.geminiModel})` : `OpenAI (${st.openaiModel})`}{st.mode !== 'cloud' ? ' aunque estés en modo Local' : ''}.</Note>}
           {aiErrCard}
@@ -429,6 +463,7 @@ export default function Montage({ active }: { active: boolean }) {
               <div className="text-xs text-zinc-400">{scenes.length} escenas · duración estimada ~{total.toFixed(0)} s</div>
               {aiErrCard}
               {aiBusyMsg}
+              {(P.concept.scope === 'chapters' || P.concept.focus === 'historia' || P.concept.focus === 'ficcion') && <Btn variant="hot" className="w-full !min-h-[52px]" onClick={() => continueStory()} disabled={!!busy || prog !== null}>{busy === 'analizando' ? <Loader2 className="animate-spin" size={17} /> : <Plus size={17} />} ➕ Continuar Parte {(P.concept.part || 1) + 1} (Siguiente capítulo)</Btn>}
               {ideaChanged && <Note>Has cambiado la idea desde el análisis. Pulsa «Volver a analizar» para actualizar el storyboard (o ignora este aviso para mantenerlo).</Note>}
               <div className="grid grid-cols-2 gap-2"><Btn variant="soft" className="!min-h-[48px] text-xs" onClick={() => genScript().catch((e) => app.toast('❌ ' + String(e.message).slice(0, 80)))} disabled={!!busy}>{busy === 'analizando' ? <Loader2 className="animate-spin" size={16} /> : <RefreshCw size={15} />} Volver a analizar</Btn><Btn variant="ghost" className="!min-h-[48px] text-xs" onClick={() => { const a = analyzeLocal(idea, P.concept.category || 'general'); setScenes(a.scenes); S.current.scenes = a.scenes; setPhase('concept', { tone: a.tone, analyzed: idea }, false); app.toast('Estructura de «' + a.label + '» aplicada'); }} disabled={!!busy}>Usar estructura de esta categoría</Btn></div>
             </Card>
@@ -482,7 +517,7 @@ export default function Montage({ active }: { active: boolean }) {
           {effEngine === 'native' && (<div><Label>Voz del teléfono</Label>{nvoices.length ? <select value={nativeVoice} onChange={(e) => setNativeVoice(e.target.value)} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 outline-none"><option value="">Predeterminada del sistema</option>{nvoices.map((v) => <option key={v.id} value={v.id}>{v.name} ({v.locale}{v.quality >= 400 ? ' · alta calidad' : ''}{v.network ? ' · requiere internet' : ''})</option>)}</select> : <p className="text-xs text-zinc-500">No se pudo listar voces para este idioma. Instala voces en Ajustes › Idioma › Salida de texto a voz (motor Google recomendado).</p>}<p className="text-[11px] text-zinc-500 mt-1">Prueba varias con «Preescuchar»: las «alta calidad» o de red suenan menos robóticas.</p></div>)}
           {voiceNote && <div className="flex gap-2 text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3" role="alert"><AlertTriangle size={16} className="shrink-0 mt-0.5" /><span><b>Último intento:</b> {voiceNote}</span></div>}
           <div><Label>Idioma</Label><div className="flex gap-2 overflow-x-auto">{[['es', 'Español'], ['en', 'English'], ['pt', 'Português'], ['fr', 'Français']].map(([k, l]) => <Pill key={k} on={lang === k} onClick={() => setLang(k)}>{l}</Pill>)}</div></div>
-          {effEngine === 'gemini' && (<div><Label>Voz de Gemini</Label><div className="grid grid-cols-2 gap-2">{GEMINI_VOICES.map((v) => <Pill key={v.id} on={(P.style.geminiVoice || 'Kore') === v.id} onClick={() => setPhase('style', { geminiVoice: v.id })}>{v.name} · {v.desc}</Pill>)}</div></div>)}
+          {effEngine === 'gemini' && (<div><Label>Voz de Gemini</Label><div className="grid grid-cols-2 gap-2"><Pill on={(P.style.geminiVoice || 'auto') === 'auto'} onClick={() => setPhase('style', { geminiVoice: 'auto' })}>🎭 Auto (según temática) · {castVoice(P.concept.mood)}</Pill>{GEMINI_VOICES.map((v) => <Pill key={v.id} on={P.style.geminiVoice === v.id} onClick={() => setPhase('style', { geminiVoice: v.id })}>{v.name} · {v.desc}</Pill>)}</div></div>)}
           {effEngine === 'eleven' && (<div><Label>Voz de ElevenLabs (gratuitas · premade)</Label><select value={premadeVoiceOr(st.elevenVoice)} onChange={(e) => setSettings({ elevenVoice: e.target.value })} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 outline-none">{ELEVEN_PREMADE.map((v) => <option key={v.id} value={v.id}>{v.name} ({v.desc}){v.id === ELEVEN_DEFAULT ? ' · por defecto' : ''}</option>)}</select><p className="text-[11px] text-zinc-500 mt-1">Modelo: eleven_multilingual_v2 (español natural). Solo voces premade, válidas en el plan gratuito.</p></div>)}
           {effEngine === 'openai' && (<div><Label>Voz</Label><div className="flex gap-2 overflow-x-auto">{['alloy', 'nova', 'onyx', 'shimmer', 'echo', 'fable'].map((v) => <Pill key={v} on={oaVoice === v} onClick={() => setOaVoice(v)}>{v}</Pill>)}</div></div>)}
           <Slider label="Velocidad" value={rate} min={0.7} max={1.4} step={0.05} onChange={setRate} fmt={(v) => v.toFixed(2) + '×'} />
@@ -494,11 +529,18 @@ export default function Montage({ active }: { active: boolean }) {
               <button onClick={() => setPhase('style', { pal: -1 })} className={`min-h-[64px] rounded-2xl border-2 text-[10px] font-bold grid place-items-center ${P.style.pal < 0 ? 'border-brand bg-brand/10' : 'border-transparent bg-ink-700'}`}>Auto</button>
               {PALETTES.map((pl, i) => <button key={pl.n} onClick={() => setPhase('style', { pal: i })} aria-label={`Paleta ${pl.n}`} className={`min-h-[64px] rounded-2xl border-2 p-1 flex flex-col items-center justify-center gap-1 ${P.style.pal === i ? 'border-brand' : 'border-transparent'}`} style={{ background: `linear-gradient(135deg, ${pl.a}, ${pl.b})` }}><span className="w-5 h-5 rounded-full" style={{ background: pl.acc }} /><span className="text-[9px] font-bold text-white/90">{pl.n}</span></button>)}
             </div></div>
-          <details className="rounded-2xl bg-ink-800/60 p-2"><summary className="min-h-[44px] flex items-center px-2 text-sm font-bold cursor-pointer">Más ajustes · música, subtítulos y transición</summary>
+          <details open className="rounded-2xl bg-ink-800/60 p-2"><summary className="min-h-[44px] flex items-center px-2 text-sm font-bold cursor-pointer">Más ajustes · música, subtítulos y transición</summary>
             <div className="space-y-4 mt-3">
           <Label>Música</Label>
 
           <input ref={musicInput} type="file" accept="audio/*,.mp3,.m4a" className="hidden" onChange={(e) => pickMusic(e.target.files?.[0])} />
+          {!musicName && (<div className="space-y-2"><Label>Música de fondo</Label>
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Tema de música">
+              {([['auto', '🎯 Auto según historia'], ...THEMES.map((t) => [t, THEME_LABEL[t]]), ['none', '🔇 Sin música']] as [string, string][]).map(([id, l]) => <Pill key={id} on={(P.style.musicTheme || 'auto') === id} onClick={() => setPhase('style', { musicTheme: id as any })}>{l}</Pill>)}
+            </div>
+            <p className="text-[11px] text-zinc-500">Tema aplicado: <b>{themeNow() ? THEME_LABEL[themeNow()!] : 'ninguno'}</b> · se compone en tu dispositivo, sin descargas.</p>
+            <Btn variant="soft" className="w-full" disabled={!themeNow()} onClick={() => { stopThemePrev.current?.(); const th = themeNow(); if (th) stopThemePrev.current = previewTheme(th, 3, musicVol); }}><Play size={16} /> Probar música (3 s)</Btn>
+          </div>)}
           <div className="space-y-2">
             {musicName ? (
               <div className="flex items-center gap-2 rounded-2xl pr-2 border-2 border-brand bg-brand/10">
@@ -509,7 +551,7 @@ export default function Montage({ active }: { active: boolean }) {
             ) : <p className="text-xs text-zinc-400 bg-ink-700 rounded-2xl p-3">Sin música: el vídeo llevará solo la voz limpia. Elige un .mp3/.m4a de tu teléfono si quieres música de fondo.</p>}
             <Btn variant="soft" className="w-full" onClick={() => musicInput.current?.click()} disabled={busy === 'música'}>{busy === 'música' ? <Loader2 className="animate-spin" size={17} /> : <Plus size={17} />} {musicName ? 'Cambiar archivo de música' : 'Elegir música del teléfono (.mp3 / .m4a)'}</Btn>
           </div>
-          {musicName && <>
+          {(musicName || themeNow()) && <>
             <Slider label="Volumen de la música" value={musicVol} min={0.05} max={1} step={0.05} onChange={setMusicVol} fmt={(v) => Math.round(v * 100) + '%'} />
             <Switch on={duck} onChange={setDuck} label="Auto-Ducking" hint="Baja la música mientras habla la locución" />
             {duck && <Slider label="Nivel de la música al hablar" value={duckLevel} min={0.05} max={0.6} step={0.05} onChange={setDuckLevel} fmt={(v) => Math.round(v * 100) + '%'} />}

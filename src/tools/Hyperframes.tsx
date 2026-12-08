@@ -20,6 +20,7 @@ import { localKeywords } from '../lib/providers';
 import { drawCover, finish, kenBurns, loadVisual, ratioOf, type GradeId, type Visual } from '../lib/compose';
 import { getSettings } from '../lib/settings';
 import { markDone, useP } from '../lib/project';
+import { MotionLab } from '../components/ClipLab';
 
 function BlockThumb({ b }: { b: Block }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -154,7 +155,9 @@ export default function Hyperframes({ active }: { active: boolean }) {
 
   return (
     <div className="p-4 space-y-5">
+      <div className="px-1"><h2 className="text-lg font-extrabold">Hyperframes</h2><p className="text-xs text-zinc-400">Componer vídeos con bloques animados y fotogramas clave; todo se genera en tu dispositivo.</p></div>
       <LiveCanvas active={active} width={w} height={h} setRef={setCv} />
+      <MotionLab active={active} />
       <Card className="space-y-3">
         <Label right={<span className="text-[11px] text-zinc-500">{hasLLM() ? '✨ LLM activo' : 'Planificador local'}</span>}>Pide tu vídeo en una frase</Label>
         <div className="relative">

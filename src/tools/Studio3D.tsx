@@ -45,7 +45,9 @@ export default function Studio3D({ active }: { active: boolean }) {
     e.setSize(dims.w, dims.h); e.build(specRef.current); e.start(); setCode(e.exportCode());
     return () => { e.dispose(); eng.current = null; };
   }, [cv, active]); // eslint-disable-line
-  useEffect(() => { eng.current?.build(spec); setCode(eng.current?.exportCode() ?? ''); }, [spec]);
+  const [wire, setWire] = useState(false);
+  useEffect(() => { eng.current?.build(spec); eng.current?.setWireframe(wire); setCode(eng.current?.exportCode() ?? ''); }, [spec]); // eslint-disable-line
+  useEffect(() => { eng.current?.setWireframe(wire); }, [wire]);
   useEffect(() => { const e = eng.current; if (!e) return; e.q = { shadows, fps, pixelRatio: quality === 2 ? 2 : 1, light, exposure }; e.setSize(dims.w, dims.h); e.apply(); }, [shadows, fps, quality, light, exposure, aspect]); // eslint-disable-line
 
   const generate = async (p = prompt): Promise<string> => {
@@ -74,6 +76,7 @@ export default function Studio3D({ active }: { active: boolean }) {
   return (
     <div className="p-4 space-y-5">
       <LiveCanvas active={active} width={dims.w} height={dims.h} setRef={setCv} touch />
+      <div className="px-1"><h2 className="text-lg font-extrabold">Estudio 3D</h2><p className="text-xs text-zinc-400">Crea una escena 3D describiéndola, gírala con el dedo, actívale la malla (wireframe) y grábala a vídeo. Todo funciona sin conexión.</p></div>
       <Card className="space-y-3">
         <Label right={<span className="text-[11px] text-zinc-500">{hasLLM() ? '✨ LLM activo' : 'Intérprete local'}</span>}>Describe tu escena 3D</Label>
         <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} placeholder="Objetos, materiales, luces y movimiento de cámara…" className="w-full bg-ink-700 rounded-2xl p-3 outline-none border border-white/10 focus:border-brand resize-none text-base" />
@@ -84,6 +87,7 @@ export default function Studio3D({ active }: { active: boolean }) {
 
       <Card className="space-y-4">
         <div><Label>Iluminación HDRI</Label><div className="flex gap-2 overflow-x-auto -mx-1 px-1">{SKIES.map(([k, l]) => <Pill key={k} on={spec.sky === k} onClick={() => setSpec({ ...spec, sky: k })}>{l}</Pill>)}</div></div>
+        <Switch on={wire} onChange={setWire} label="Vista de malla (wireframe)" hint="Muestra la estructura de los objetos" />
         <div><Label>Cámara</Label><div className="flex gap-2 overflow-x-auto -mx-1 px-1">{CAMS.map(([k, l]) => <Pill key={k} on={spec.camera === k} onClick={() => { setSpec({ ...spec, camera: k }); eng.current?.resetCamera(); }}>{l}</Pill>)}</div></div>
         <div><Label>Formato</Label><div className="flex gap-2">{(['9:16', '16:9', '1:1'] as Aspect[]).map((a) => <Pill key={a} on={aspect === a} onClick={() => setAspect(a)} className="flex-1">{a}</Pill>)}</div></div>
         <div><Label>Calidad de render</Label><div className="flex gap-2">{['Baja', 'Media', 'Alta'].map((l, i) => <Pill key={l} on={quality === i} onClick={() => setQuality(i)} className="flex-1">{l}</Pill>)}</div></div>

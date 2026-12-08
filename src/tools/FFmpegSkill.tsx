@@ -83,6 +83,7 @@ export default function FFmpegSkill({ active }: { active: boolean }) {
 
   return (
     <div className="p-4 space-y-5">
+      <div className="px-1"><h2 className="text-lg font-extrabold">FFmpeg Skill</h2><p className="text-xs text-zinc-400">Recorta, cambia la velocidad y aplica filtros a tus clips sin conexión. El resultado se guarda en galería o se manda a Montage.</p></div>
       <Card className="space-y-3">
         <Label right={<span className="text-[11px] text-zinc-500 flex items-center gap-1"><Cpu size={12} /> {engineErr ? 'Respaldo Canvas' : 'ffmpeg.wasm'}</span>}>Vídeo de entrada</Label>
         {ffInput ? (
@@ -112,7 +113,7 @@ export default function FFmpegSkill({ active }: { active: boolean }) {
 
       {prog !== null && <Card><Progress value={prog} label="Procesando en el teléfono…" /></Card>}
       <Accordion title="Comando FFmpeg generado" icon={<Terminal size={17} />} defaultOpen={!!last}>
-        {last ? <div className="space-y-2"><div className="text-xs text-zinc-400">{last.tool} · motor <b className="text-zinc-200">{last.r.engine}</b></div><Code>{last.r.cmd}</Code></div> : <p className="text-sm text-zinc-500">Aquí verás el comando exacto de cada acción.</p>}
+        {last ? <div className="space-y-2"><div className="text-xs text-zinc-400">{last.tool} · motor <b className="text-zinc-200">{last.r.engine}</b></div><Code>{last.r.cmd}</Code><div className="grid grid-cols-2 gap-2"><Btn variant="hot" className="!min-h-[48px] text-sm" onClick={() => app.openReview(last.item)}>💾 Guardar en galería</Btn>{last.item.kind === 'video' && <Btn variant="soft" className="!min-h-[48px] text-sm" onClick={() => window.dispatchEvent(new CustomEvent('avs:use-in-montage', { detail: last.item }))}>🎬 Usar en Montage</Btn>}</div></div> : <p className="text-sm text-zinc-500">Aquí verás el comando exacto de cada acción.</p>}
         {log.length > 0 && <details className="mt-3"><summary className="text-xs text-zinc-500 min-h-[36px]">Registro</summary><Code>{log.join('\n')}</Code></details>}
       </Accordion>
       {last && <div className="pb-24"><Btn variant="ghost" className="w-full" onClick={() => { setFfInput(last.item); app.toast('Resultado como nueva entrada'); }}><Repeat size={17} /> Usar resultado como entrada</Btn></div>}

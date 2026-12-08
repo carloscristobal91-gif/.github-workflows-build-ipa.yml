@@ -1,3 +1,4 @@
+import { PoseLab } from '../components/ClipLab';
 import { canRecord, recordError } from '../lib/caps';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Upload, Dna, Sparkles, Download, Loader2, Film, Cloud, Check, Library } from 'lucide-react';
@@ -145,7 +146,9 @@ export default function Animate({ active }: { active: boolean }) {
   const st = settingsCloud();
   return (
     <div className="p-4 space-y-5">
+      <div className="px-1"><h2 className="text-lg font-extrabold">Animate</h2><p className="text-xs text-zinc-400">Anima personajes vectoriales y estiliza vídeos o fotos. El visor de personajes funciona sin conexión.</p></div>
       <LiveCanvas active={active} width={dims.w} height={dims.h} setRef={setCv} />
+      <PoseLab active={active} />
       <Card className="space-y-3">
         <Label>Vídeo de origen</Label>
         <div className="flex items-center gap-3 text-sm"><Film size={18} className="text-brand-soft" /><span className="flex-1 truncate">{src.kind === 'demo' ? 'Escena demo (sandbox)' : src.item.name}</span></div>

@@ -1,3 +1,5 @@
+import type { CharacterDesign } from './characters';
+import type { Mood, MusicTheme } from '../audio/thematicMusicEngine';
 // Fuente única de verdad del proyecto: Concepto → Guion → Estilo y audio → Generación → Exportación.
 // Cada fase lee y escribe sobre este mismo objeto, persistido en localStorage. Las versiones (rev) permiten saber qué fases están pendientes de actualizar.
 import { useSyncExternalStore, type SetStateAction } from 'react';
@@ -11,23 +13,23 @@ export const PHASES: { id: PhaseId; label: string; short: string }[] = [
   { id: 'concept', label: 'Concepto', short: 'Idea' }, { id: 'script', label: 'Guion y escenas', short: 'Guion' }, { id: 'style', label: 'Estilo, voz y música', short: 'Estilo' },
   { id: 'generate', label: 'Generación y vista previa', short: 'Generar' }, { id: 'export', label: 'Exportación', short: 'Exportar' },
 ];
-export interface MScene { id: string; text: string; title: string; sub: string; cat: CatId; visual?: string; kw?: string; art?: string; pose?: string; prop?: string; cstyle?: string }
+export interface MScene { id: string; text: string; title: string; sub: string; cat: CatId; visual?: string; kw?: string; art?: string; pose?: string; prop?: string; cstyle?: string; vocalDirection?: string; characters?: CharacterDesign[] }
 export interface Suggestion { text: string; at: number; source: 'chip' | 'user' }
 interface Meta { rev: number; basedOn: number; done: boolean; suggestions: Suggestion[] }
 export interface Project {
   v: 1; id: string; sampleId?: string; cur: PhaseId;
-  concept: Meta & { focus: Focus; idea: string; title: string; aspect: Aspect; tone: string; category: string; analyzed: string };
+  concept: Meta & { focus: Focus; idea: string; title: string; aspect: Aspect; tone: string; category: string; analyzed: string; mood: Mood; scope: 'full' | 'chapters'; part: number; storyState: string; summary: string; roster: CharacterDesign[] };
   script: Meta & { scenes: MScene[]; topic: string };
-  style: Meta & { grade: 'none' | 'cine' | 'doc' | 'moody' | 'vivid'; trans: 'cross' | 'zoom'; captions: boolean; musicName: string; pal: number; musicVol: number; duck: boolean; duckLevel: number; engine: 'auto' | 'gemini' | 'eleven' | 'openai' | 'native' | 'none'; lang: string; rate: number; oaVoice: string; nativeVoice: string; pitch: number; look: string; delivery: 'dynamic' | 'calm'; geminiVoice: string };
+  style: Meta & { grade: 'none' | 'cine' | 'doc' | 'moody' | 'vivid'; trans: 'cross' | 'zoom'; captions: boolean; musicName: string; pal: number; musicVol: number; duck: boolean; duckLevel: number; engine: 'auto' | 'gemini' | 'eleven' | 'openai' | 'native' | 'none'; lang: string; rate: number; oaVoice: string; nativeVoice: string; pitch: number; look: string; delivery: 'dynamic' | 'calm'; geminiVoice: string; musicTheme: 'auto' | MusicTheme | 'none' };
   generate: Meta & { videoId?: string; engine?: string; seconds?: number; lowBitrate: boolean };
   export: Meta & { fileName: string; saved: boolean };
 }
 const meta = (): Meta => ({ rev: 0, basedOn: 0, done: false, suggestions: [] });
 export const emptyProject = (): Project => ({
   v: 1, id: Math.random().toString(36).slice(2), cur: 'concept',
-  concept: { ...meta(), focus: 'auto', idea: '', title: '', aspect: '9:16', tone: '', category: '', analyzed: '' },
+  concept: { ...meta(), focus: 'auto', idea: '', title: '', aspect: '9:16', tone: '', category: '', analyzed: '', mood: 'upbeat_trivia', scope: 'full', part: 1, storyState: '', summary: '', roster: [] },
   script: { ...meta(), scenes: [], topic: '' },
-  style: { ...meta(), grade: 'cine', trans: 'cross', captions: true, musicName: '', pal: -1, musicVol: 0.45, duck: true, duckLevel: 0.25, engine: 'auto', lang: 'es', rate: 1, oaVoice: 'nova', nativeVoice: '', pitch: 1, look: '', delivery: 'dynamic', geminiVoice: 'Kore' },
+  style: { ...meta(), grade: 'cine', trans: 'cross', captions: true, musicName: '', pal: -1, musicVol: 0.22, duck: true, duckLevel: 0.25, engine: 'auto', lang: 'es', rate: 1, oaVoice: 'nova', nativeVoice: '', pitch: 1, look: '', delivery: 'dynamic', geminiVoice: 'auto', musicTheme: 'auto' },
   generate: { ...meta(), lowBitrate: false },
   export: { ...meta(), fileName: '', saved: false },
 });

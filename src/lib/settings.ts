@@ -20,7 +20,7 @@ export const GEMINI_CHAIN = ['gemini-3.5-flash', GEMINI_FALLBACK]; // solo famil
 /** Voces expresivas de Gemini TTS (gratis con tu clave de Gemini). */
 export const GEMINI_VOICES = [
   { id: 'Puck', name: 'Puck', desc: 'Dinámica y juvenil' }, { id: 'Kore', name: 'Kore', desc: 'Cálida y narrativa' },
-  { id: 'Aoede', name: 'Aoede', desc: 'Expresiva y cercana' }, { id: 'Charon', name: 'Charon', desc: 'Profunda y documental' },
+  { id: 'Aoede', name: 'Aoede', desc: 'Expresiva y cercana' }, { id: 'Charon', name: 'Charon', desc: 'Profunda y documental' }, { id: 'Fenrir', name: 'Fenrir', desc: 'Grave e intensa' },
 ] as const;
 /** Limpia una clave pegada: quita espacios, saltos de línea, comillas y caracteres invisibles (U+200B…, BOM). */
 export const cleanKey = (v: unknown) => String(v ?? '').replace(/[\s\u200B-\u200D\u2060\uFEFF"'`]/g, '');
@@ -88,3 +88,10 @@ export const llmProviderNow = (): 'gemini' | 'openai' | null => (cur.llmProvider
 export const hasSTT = () => cur.mode === 'cloud' && !!(cur.geminiKey || cur.openaiKey);
 export const hasAIVideo = () => cur.mode === 'cloud' && (cur.aiProvider === 'replicate' ? !!cur.replicateKey : !!cur.falKey);
 export const hasStock = () => cur.mode === 'cloud' && !!(cur.pexelsKey || cur.pixabayKey);
+
+/** Casting automático de voz Gemini según el tono de la historia (se puede sobrescribir a mano). */
+export function castVoice(mood: string): string {
+  return ({ horror_suspense: 'Charon', mystery_lore: 'Fenrir', epic_action: 'Fenrir', warm_inspiring: 'Aoede', upbeat_trivia: 'Puck', tech_explainer: 'Puck' } as Record<string, string>)[mood] ?? 'Kore';
+}
+const MOOD_STYLE: Record<string, string> = { horror_suspense: 'con tono grave, tenso y susurrante, pausas inquietantes', mystery_lore: 'con tono misterioso y solemne de documental', epic_action: 'con energía épica, firme y vibrante', warm_inspiring: 'con tono cálido, cercano e inspirador', upbeat_trivia: 'con tono ágil, curioso y entusiasta', tech_explainer: 'con tono claro, moderno y seguro' };
+export const moodStyle = (m?: string) => (m && MOOD_STYLE[m]) || '';

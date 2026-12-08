@@ -130,9 +130,11 @@ export function popCaption(g: C, W: number, H: number, words: string[], active: 
   g.restore();
 }
 /** Calcula, para un instante lt de una escena de duración d, el grupo de palabras visible y la palabra activa (temporizado por longitud de palabra). */
-export function captionAt(text: string, lt: number, d: number, lead = 0.25, tail = 0.45) {
+/** Resalta palabra a palabra según la proporción real de la locución (tiempo transcurrido / duración de voz) ponderada por longitud de palabra. */
+export function captionAt(text: string, lt: number, d: number, lead = 0.25, voiceDur?: number) {
   const ws = text.split(/\s+/).filter(Boolean); if (!ws.length) return null;
-  const len = ws.map((w) => w.length + 2), tot = len.reduce((a, b) => a + b, 0); const span = Math.max(0.5, d - lead - tail); let acc = 0; const starts = len.map((l) => { const s = acc; acc += l; return lead + (s / tot) * span; });
+  const len = ws.map((w) => w.length + 1), tot = len.reduce((a, b) => a + b, 0); const span = Math.max(0.5, voiceDur && voiceDur > 0.2 ? voiceDur : d - lead - 0.45);
+  let acc = 0; const starts = len.map((l) => { const s = acc; acc += l; return lead + (s / tot) * span; });
   let ai = 0; for (let i = 0; i < ws.length; i++) if (lt >= starts[i]) ai = i;
   const G = 4, gs = Math.floor(ai / G) * G; const t0 = starts[ai]; const pop = clamp((lt - t0) / 0.22);
   return { words: ws.slice(gs, gs + G), active: ai - gs, pop };

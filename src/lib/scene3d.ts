@@ -102,6 +102,9 @@ export class Studio3D {
     const s = this.spec ? Math.min(2, this.q.pixelRatio) : 1; this.canvas.width = Math.round(this.w * 1); this.canvas.height = Math.round(this.h * 1); void s;
     this.renderer.setSize(this.w, this.h, false); this.renderer.setPixelRatio(1);
   }
+  wire = false;
+  /** Modo malla (wireframe) interactivo para todos los objetos. */
+  setWireframe(on: boolean) { this.wire = on; this.scene.traverse((o: any) => { if (o.isMesh) [o.material].flat().forEach((m: any) => { if (m && 'wireframe' in m) { m.wireframe = on; m.needsUpdate = true; } }); }); }
   build(spec: SceneSpec) {
     this.spec = spec;
     this.scene.children.slice().forEach((c) => { this.scene.remove(c); (c as any).geometry?.dispose?.(); const mt = (c as any).material; if (mt) { [mt].flat().forEach((m: any) => { m.roughnessMap?.dispose?.(); m.dispose?.(); }); } });
