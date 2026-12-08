@@ -2,6 +2,17 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import type { AgentContext, AgentRequest, BrandProfile, PipelineEvent, TableName } from "./types";
 import { uid } from "./utils";
+import { runPipeline, runSkill } from "./ai/agent";
+import type { AIConfig } from "./ai/providers";
+
+/** URL base del backend del agente (despliegue web/Vercel o Edge Function). Vacía = mismo origen. */
+export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
+/** Build estático (APK): no hay servidor Node en el dispositivo. */
+export const IS_STATIC = process.env.NEXT_PUBLIC_STATIC === "1";
+/** Sin servidor disponible: el agente corre en el propio dispositivo en modo demo. */
+export const USE_EMBEDDED_AGENT = IS_STATIC && !API_BASE;
+export const agentUrl = `${API_BASE}/api/agent`;
+const EMBEDDED_CFG: AIConfig = { provider: "gemini", apiKey: null, model: "", demo: true };
 
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const KEY_ = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -120,9 +131,10 @@ export class AgentClient {
   }
 
   async run<T = any>(skill: AgentRequest["skill"], input: Record<string, any>): Promise<T> {
+    if (USE_EMBEDDED_AGENT) return (await runSkill(EMBEDDED_CFG, skill as any, input, await this.getContext())) as T;
     const body: AgentRequest = { skill, input };
     if (isLocalMode) body.context = await this.getContext();
-    const res = await fetch("/api/agent", { method: "POST", headers: await this.headers(), body: JSON.stringify(body) });
+    const res = await fetch(agentUrl, { method: "POST", headers: await this.headers(), body: JSON.stringify(body) });
     const json = await res.json().catch(() => ({ ok: false, error: "Respuesta inválida del servidor" }));
     if (!res.ok || !json.ok) throw new Error(json.error || `Error ${res.status}`);
     return json.data as T;
@@ -130,9 +142,14 @@ export class AgentClient {
 
   /** Flujo completo con eventos en streaming (NDJSON). */
   async pipeline(input: Record<string, any>, onEvent: (e: PipelineEvent) => void): Promise<void> {
+    if (USE_EMBEDDED_AGENT) {
+      const result = await runPipeline(EMBEDDED_CFG, input, await this.getContext(), { onStep: (step) => onEvent({ type: "step", step }) });
+      onEvent({ type: "done", result, demo: true, provider: "demo" });
+      return;
+    }
     const body: AgentRequest = { skill: "pipeline", input };
     if (isLocalMode) body.context = await this.getContext();
-    const res = await fetch("/api/agent", { method: "POST", headers: await this.headers(), body: JSON.stringify(body) });
+    const res = await fetch(agentUrl, { method: "POST", headers: await this.headers(), body: JSON.stringify(body) });
     if (!res.ok || !res.body) {
       const j = await res.json().catch(() => ({}));
       throw new Error(j.error || `Error ${res.status}`);

@@ -12,7 +12,7 @@ Sin variables de entorno la app guarda en `localStorage` y el agente usa generad
 ## Producción con Supabase + IA
 1. En Supabase > SQL Editor ejecuta `supabase/schema.sql` (5 tablas + RLS).
 2. Copia `.env.example` a `.env.local` y rellena `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `AI_PROVIDER` (`gemini|openai|anthropic`) y `AI_API_KEY` (solo servidor).
-3. `npm run build && npm start`. Sin `AI_API_KEY` el agente vuelve a modo demo.
+3. `npm run build:web && npm start` (servidor Node con `/api/agent`). Sin `AI_API_KEY` el agente vuelve a modo demo.
 
 ## Arquitectura
 - `src/app/api/agent/route.ts`: endpoint único. Valida el JWT, carga `brand_profiles` + últimos 3 de `content_library`/`account_audits` (con RLS) e inyecta ese contexto en el prompt. `skill: "pipeline"` responde en streaming NDJSON.
@@ -21,3 +21,10 @@ Sin variables de entorno la app guarda en `localStorage` y el agente usa generad
 - `src/lib/outliers.ts`: mediana por cuenta y ratio calculados en código.
 - `src/lib/store.ts`: capa de datos Supabase / localStorage.
 - `public/manifest.json`, `public/sw.js`: instalable en iOS y Android (el service worker solo se registra en producción).
+
+## APK de Android (Capacitor)
+- `npm run build` genera la web estática en `out/` (`output: 'export'`). Las rutas API no se exportan: el script `scripts/build-static.mjs` las aparta durante el build y las restaura.
+- **Backend del agente:** define `NEXT_PUBLIC_API_BASE_URL` (p. ej. tu despliegue `build:web` en Vercel) y la APK llamará a `${BASE}/api/agent` (CORS ya habilitado). Sin esa variable, la APK ejecuta el agente **embebido en modo demo** dentro del dispositivo.
+- `npx cap sync android` copia `out/` al proyecto `android/`; `cd android && ./gradlew assembleDebug` genera `app-debug.apk` (requiere JDK 21 y Android SDK).
+- **CI:** `.github/workflows/build-apk.yml` compila la APK en cada push y la sube como artifact (pestaña Actions). Variables opcionales en el repo: `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_SUPABASE_URL` (variables) y `NEXT_PUBLIC_SUPABASE_ANON_KEY` (secret).
+- En Vercel usa como comando de build `npm run build:web`.

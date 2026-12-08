@@ -1,7 +1,7 @@
 "use client";
 import { Session } from "@supabase/supabase-js";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { AgentClient, createStore, isLocalMode, Store, supabase } from "@/lib/store";
+import { AgentClient, agentUrl, createStore, isLocalMode, Store, supabase, USE_EMBEDDED_AGENT } from "@/lib/store";
 import type { AgentContext, BrandProfile, ContentItem, ContentStatus, SkillType } from "@/lib/types";
 import { copyText } from "@/lib/utils";
 
@@ -48,7 +48,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    fetch("/api/agent").then((r) => r.json()).then(setAgentInfo).catch(() => setAgentInfo({ provider: "?", model: null, demo: true }));
+    if (USE_EMBEDDED_AGENT) { setAgentInfo({ provider: "demo", model: null, demo: true }); return; }
+    fetch(agentUrl).then((r) => r.json()).then(setAgentInfo).catch(() => setAgentInfo({ provider: "?", model: null, demo: true }));
   }, []);
 
   const userId = session?.user.id ?? null;
