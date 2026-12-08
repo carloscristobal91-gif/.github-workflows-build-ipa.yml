@@ -1,7 +1,7 @@
 // Cliente BYOK: todas las llamadas salen directamente del navegador (fetch) con las claves del usuario.
 import { getSettings } from './settings';
 import { falRun, falOutUrl } from './providers';
-import { ApiError, httpKind } from './log';
+import { ApiError, httpKind, logAdd } from './log';
 
 async function j(res: Response) {
   if (!res.ok) {
@@ -100,14 +100,29 @@ export async function openaiTTS(text: string, voice = 'alloy', speed = 1): Promi
   if (!res.ok) throw new ApiError(httpKind(res.status), `OpenAI TTS HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)}`, res.status, 'OpenAI TTS');
   return res.blob();
 }
+/** Extrae el mensaje real de error de ElevenLabs (detail.message / detail string / detail[].msg). */
+async function elevenError(res: Response): Promise<string> {
+  const raw = await res.text().catch(() => '');
+  try {
+    const j = JSON.parse(raw); const d = j?.detail;
+    const m = typeof d === 'string' ? d : d?.message ?? (Array.isArray(d) ? d.map((x: any) => x?.msg ?? JSON.stringify(x)).join('; ') : '') ?? '';
+    const st = d?.status ? ` [${d.status}]` : '';
+    if (m) return String(m) + st;
+  } catch { /* no es JSON */ }
+  return raw.slice(0, 200) || res.statusText || 'sin mensaje';
+}
 export async function elevenTTS(text: string, voiceId?: string): Promise<Blob> {
-  const s = getSettings();
-  const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId || s.elevenVoice}?output_format=mp3_44100_128`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'xi-api-key': s.elevenKey },
-    body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2' }),
-  });
-  if (!res.ok) throw new ApiError(httpKind(res.status), `ElevenLabs HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)}`, res.status, 'ElevenLabs');
+  const s = getSettings(); const key = (s.elevenKey ?? '').trim(); const voice = (voiceId || s.elevenVoice || '').trim() || '21m00Tcm4TlvDq8ikWAM';
+  if (!key) throw new ApiError('nokey', 'ElevenLabs: falta la API Key en Ajustes', undefined, 'ElevenLabs');
+  let res: Response;
+  try {
+    res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_128`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'audio/mpeg', 'xi-api-key': key },
+      body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2' }),
+    });
+  } catch (e: any) { throw new ApiError('network', `ElevenLabs: sin conexión (${e?.message ?? e})`, undefined, 'ElevenLabs'); }
+  if (!res.ok) { const m = await elevenError(res); logAdd('error', 'voz', `ElevenLabs HTTP ${res.status}: ${m} (voz ${voice})`, 'ElevenLabs'); throw new ApiError(httpKind(res.status), `ElevenLabs HTTP ${res.status}: ${m}`, res.status, 'ElevenLabs'); }
   return res.blob();
 }
 

@@ -38,19 +38,40 @@ public class NativeTtsPlugin extends Plugin {
         return p.length > 1 ? new Locale(p[0], p[1]) : new Locale(p[0]);
     }
 
-    /** Crea el motor (asíncrono) y ejecuta `then` en cuanto está listo; reutiliza la instancia. */
+    private boolean initializing = false;
+    private final List<Runnable> waiting = new ArrayList<>();
+    private final List<PluginCall> waitingCalls = new ArrayList<>();
+
+    /** Crea el motor (asíncrono) y ejecuta `then` SOLO cuando OnInitListener devolvió SUCCESS; las llamadas simultáneas esperan en cola (una sola instancia). */
     private void withEngine(final PluginCall call, final Runnable then) {
         if (ready && tts != null) { then.run(); return; }
-        final Context ctx = getContext();
+        waiting.add(then); waitingCalls.add(call);
+        if (initializing) return;
+        initializing = true;
         try {
-            tts = new TextToSpeech(ctx, status -> {
-                initStatus = status;
-                if (status == TextToSpeech.SUCCESS) { ready = true; then.run(); }
-                else { tts = null; call.reject("No hay motor de voz (TextToSpeech) disponible en este dispositivo.", "NO_ENGINE"); }
+            tts = new TextToSpeech(getContext(), status -> {
+                initializing = false; initStatus = status;
+                List<Runnable> run = new ArrayList<>(waiting); List<PluginCall> calls = new ArrayList<>(waitingCalls);
+                waiting.clear(); waitingCalls.clear();
+                if (status == TextToSpeech.SUCCESS) { ready = true; for (Runnable r : run) r.run(); }
+                else { tts = null; for (PluginCall c : calls) c.reject("No hay motor de voz (TextToSpeech) disponible en este dispositivo (init=" + status + ").", "NO_ENGINE"); }
             });
         } catch (Exception e) {
-            call.reject("No se pudo iniciar TextToSpeech: " + e.getMessage(), "NO_ENGINE");
+            initializing = false; tts = null;
+            List<PluginCall> calls = new ArrayList<>(waitingCalls); waiting.clear(); waitingCalls.clear();
+            for (PluginCall c : calls) c.reject("No se pudo iniciar TextToSpeech: " + e.getMessage(), "NO_ENGINE");
         }
+    }
+
+    private boolean langOk(int r) { return r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED; }
+
+    /** Prueba el idioma pedido (es-ES), luego solo el idioma (es) y por último el del sistema. Devuelve la etiqueta usada o null. */
+    private String applyLang(String tag) {
+        Locale[] tries = new Locale[] { parse(tag), new Locale(parse(tag).getLanguage()), Locale.getDefault() };
+        for (Locale l : tries) {
+            try { if (langOk(tts.setLanguage(l))) return l.toLanguageTag(); } catch (Exception ignored) { }
+        }
+        return null;
     }
 
     /** Comprueba motor e idioma: { available, langOk, engine } */
@@ -58,10 +79,11 @@ public class NativeTtsPlugin extends Plugin {
     public void check(final PluginCall call) {
         final String lang = call.getString("lang", "es-ES");
         withEngine(call, () -> {
-            int r = tts.setLanguage(parse(lang));
+            String used = applyLang(lang);
             JSObject o = new JSObject();
             o.put("available", true);
-            o.put("langOk", r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED);
+            o.put("langOk", used != null);
+            o.put("used", used == null ? "" : used);
             o.put("engine", tts.getDefaultEngine());
             call.resolve(o);
         });
@@ -100,8 +122,8 @@ public class NativeTtsPlugin extends Plugin {
         final String voiceId = call.getString("voice", "");
         if (text == null || text.trim().isEmpty()) { call.reject("Texto vacío", "EMPTY"); return; }
         withEngine(call, () -> {
-            int r = tts.setLanguage(parse(lang));
-            if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+            String used = applyLang(lang);
+            if (used == null) {
                 call.reject("El motor de voz no tiene datos para el idioma " + lang + ". Instala la voz en Ajustes > Idioma > Salida de texto a voz.", "NO_LANG");
                 return;
             }

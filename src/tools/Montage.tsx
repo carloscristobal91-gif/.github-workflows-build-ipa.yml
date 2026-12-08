@@ -191,6 +191,7 @@ export default function Montage({ active }: { active: boolean }) {
     const sc = S.current.scenes; const rt = S.current.rate; const lg = S.current.lang; setVoiceNote(null);
     const pick = S.current.engine; let eng: 'eleven' | 'openai' | 'native' | 'none' = pick === 'auto' ? autoEngine() : pick;
     if (alt.current.audio) eng = 'none';
+    if (pick === 'auto' && eng === 'native' && getSettings().elevenKey && getSettings().mode !== 'cloud') logAdd('warn', 'montage', 'Hay clave de ElevenLabs pero el Modo API Cloud está desactivado: se usa la voz de Android. Actívalo en Ajustes para usar ElevenLabs.');
     if ((eng === 'openai' || eng === 'eleven') && (getSettings().mode !== 'cloud' || !(eng === 'openai' ? getSettings().openaiKey : getSettings().elevenKey))) {
       if (pick === 'auto') eng = nativeTtsSupported() ? 'native' : 'none'; else throw new ApiError('nokey', 'Para usar esta voz de IA activa el Modo API Cloud e introduce su clave en Ajustes', undefined, ENGN[eng]);
     }
@@ -210,7 +211,7 @@ export default function Montage({ active }: { active: boolean }) {
       else {
         let b: AudioBuffer;
         try { b = eng === 'native' ? await nativeSpeak(sc[i].text, lg, rt, S.current.pitch, S.current.nativeVoice) : await decode(await ttsBlob(sc[i].text, eng)); }
-        catch (e: any) { throw new ApiError('tts', `${name}: ${e?.message ?? e}`, undefined, name); }
+        catch (e: any) { if (e instanceof ApiError) throw e; throw new ApiError('tts', `${name}: ${e?.message ?? e}`, undefined, name); }
         clips.push(b); durs.push(Math.max(2.6, b.duration + 0.9));
       }
       setPh('audio', { detail: `locución ${i + 1}/${sc.length}` }); setProg(0.3 + ((i + 1) / sc.length) * 0.2);
@@ -261,7 +262,8 @@ export default function Montage({ active }: { active: boolean }) {
   const failPhase = (id: PhaseId, e: any) => {
     const ex = explainError(e, id === 'media' ? ENG_LABEL[engineChain()[Math.min(alt.current.media, engineChain().length - 1)]] : undefined);
     setPh(id, { state: 'err', err: ex, altLabel: altLabelFor(id) }); logAdd('error', 'montage', `Paso «${PHASES0.find((p) => p.id === id)!.label}» falló · ${ex.title} · ${ex.detail}`); setBusy(null); setProg(null);
-    return new Error(`${ex.title}. ${ex.fix}`);
+    if (id === 'audio') app.toast('❌ ' + ex.detail.slice(0, 200));
+    return new Error(id === 'audio' ? ex.detail : `${ex.title}. ${ex.fix}`);
   };
   /** Ejecuta desde `from` hasta el final. Si un paso falla se marca en rojo, se conserva todo lo hecho y el flujo queda a la espera de «reintentar» o «modo alternativo». */
   const runFrom = async (from: PhaseId): Promise<VideoItem | null> => {
@@ -289,7 +291,7 @@ export default function Montage({ active }: { active: boolean }) {
       let b: AudioBuffer;
       if (e === 'native') { const prob = await nativeTtsProblem(lang); if (prob) throw new Error(prob); b = await nativeSpeak(t, lang, rate, pitch, nativeVoice); } else b = await decode(await ttsBlob(t, e));
       const ac = newAudioContext(); prevAC.current?.close(); prevAC.current = ac; const src = ac.createBufferSource(); src.buffer = b; src.connect(ac.destination); src.onended = () => setPreviewing(null); src.start();
-    } catch (er: any) { app.toast('Voz: ' + (er?.message ? String(er.message).slice(0, 120) : explainError(er).title)); setPreviewing(null); }
+    } catch (er: any) { { const m = er?.message ? String(er.message).slice(0, 200) : explainError(er).title; app.toast('Voz: ' + m); logAdd('error', 'voz', 'Preescucha: ' + m); }; setPreviewing(null); }
   };
   const musicInput = useRef<HTMLInputElement | null>(null);
   const pickMusic = async (f?: File | null) => {
