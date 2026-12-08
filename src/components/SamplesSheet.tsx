@@ -9,10 +9,10 @@ import { motionThumb } from '../lib/motion';
 export default function SamplesSheet() {
   const app = useApp();
   const thumbs = useMemo(() => (app.samplesOpen ? TEMPLATES.map((t) => { try { const s = t.scenes[0]; return motionThumb({ title: s.title, sub: s.sub, text: s.text, art: s.art }, paletteOf(t.pal), 135, 240, 2.2); } catch { return ''; } }) : []), [app.samplesOpen]);
-  const pick = (id: string) => { const t = TEMPLATES.find((x) => x.id === id)!; applyTemplate(t); app.setSamplesOpen(false); app.setTab('montage'); app.toast(`✓ Plantilla «${t.title}» lista. Ve al paso 3 para generarla`); };
+  const pick = (id: string) => { const t = TEMPLATES.find((x) => x.id === id)!; applyTemplate(t); app.setSamplesOpen(false); app.setTab('montage'); app.toast(`✓ Plantilla «${t.title}» cargada. Revisa las escenas y genera cuando quieras`); };
   return (
-    <BottomSheet open={app.samplesOpen} onClose={() => app.setSamplesOpen(false)} title="Plantillas de ejemplo" tall>
-      <p className="text-xs text-zinc-400 mb-3 flex gap-2"><Sparkles size={15} className="shrink-0 mt-0.5" /> Elige una plantilla: se rellenan idea, guion con ilustraciones animadas y colores. Funcionan sin claves de API y puedes editar todo después.</p>
+    <BottomSheet open={app.samplesOpen} onClose={() => app.setSamplesOpen(false)} title="Ejemplos para empezar" tall>
+      <p className="text-xs text-zinc-400 mb-3 flex gap-2"><Sparkles size={15} className="shrink-0 mt-0.5" /> Elige un ejemplo: se carga la idea y un storyboard con ilustraciones animadas, que podrás editar. No se genera ni guarda nada hasta que tú lo pidas.</p>
       <div className="grid grid-cols-2 gap-3 pb-4">
         {TEMPLATES.map((t, i) => (
           <button key={t.id} onClick={() => pick(t.id)} className="text-left bg-ink-800 rounded-2xl p-2 border border-white/5 active:scale-[0.98] transition">

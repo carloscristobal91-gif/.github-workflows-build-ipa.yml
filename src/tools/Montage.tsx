@@ -1,13 +1,13 @@
 import { canRecord, recordError } from '../lib/caps';
 import React, { useEffect, useRef, useState } from 'react';
-import { Rocket, Film, Check, Loader2, Play, Square, Plus, Trash2, Share2, Scissors, Volume2, Wand2, Info, Lock, RefreshCw, AlertTriangle, ArrowLeft, FlaskConical, Settings, Sparkles } from 'lucide-react';
+import { Rocket, Film, Check, Loader2, Play, Square, Plus, Trash2, Share2, Scissors, Volume2, Wand2, Info, Lock, RefreshCw, AlertTriangle, ArrowLeft, FlaskConical, Settings, Sparkles, Mic } from 'lucide-react';
 import { useApp } from '../store';
 import LiveCanvas from '../components/LiveCanvas';
 import { Btn, Card, Label, Pill, Progress, Slider, Switch } from '../components/ui';
 import { ASPECTS, type VideoItem } from '../types';
 import { catOf, PALETTES, type Block, type CatId } from '../lib/blocks';
 import { drawBlock } from '../lib/blockRender';
-import { drawMotionScene, motionTransition, transFor, ART_LABEL } from '../lib/motion';
+import { drawMotionScene, motionTransition, transFor, ART_LABEL, ART_DESC, pickArt } from '../lib/motion';
 import { buildMix, decode, type VoiceClip } from '../lib/audio';
 import { clearMusic, loadMusic, musicBuffer, setMusic } from '../lib/music';
 import { nativeSpeak, nativeTtsProblem, nativeTtsSupported, nativeVoices, type NativeVoice } from '../lib/nativeTts';
@@ -23,6 +23,8 @@ import { refinePhase } from '../lib/suggest';
 import PhaseMonitor, { type PhaseView } from '../components/PhaseMonitor';
 import { ApiError, explainError, logAdd, logClear } from '../lib/log';
 import { localKeywords } from '../lib/providers';
+import { analyzeLocal, CATEGORIES } from '../lib/structurer';
+import { startDictation, dictationSupported } from '../lib/nativeSpeech';
 import { ENG_LABEL, engineChain, fetchClip, pool, type Eng } from '../lib/footage';
 import { GRADES, captionAt, drawCover, finish, kenBurns, loadVisual, popCaption, ratioOf, transition, type GradeId, type Visual } from '../lib/compose';
 import { hasAIVideo, setSettings } from '../lib/settings';
@@ -38,19 +40,6 @@ const PHASES0: PhaseView[] = [
 ];
 const ORDER = ['script', 'media', 'audio', 'render'] as const; type PhaseId = (typeof ORDER)[number];
 
-function localScript(idea: string): MScene[] {
-  const topic = idea.trim().split(/\s+/).slice(0, 7).join(' ') || 'tu idea';
-  const T = topic.charAt(0).toUpperCase() + topic.slice(1);
-  const kw = localKeywords(idea);
-  const mk = (cat: CatId, text: string, title: string, sub = ''): MScene => ({ id: Math.random().toString(36).slice(2), cat, text, title, sub, kw });
-  return [
-    mk('intro', `¿Y si ${topic} pudiera cambiarlo todo?`, T.toUpperCase(), 'Descúbrelo'),
-    mk('text', `Mucha gente todavía no aprovecha ${topic}, y se pierde lo mejor.`, 'El problema', ''),
-    mk('subs', `Con un enfoque simple, ${topic} se vuelve fácil, rápido y mucho más divertido.`, 'Así de fácil con ' + topic, ''),
-    mk('corp', `Miles de personas ya lo usan cada día y los resultados hablan por sí solos.`, '+10.000 usuarios felices', 'Resultados reales'),
-    mk('cta', `Sigue esta cuenta y empieza hoy mismo. ¡Te esperamos!`, 'Síguenos', 'y empieza hoy'),
-  ];
-}
 
 export default function Montage({ active }: { active: boolean }) {
   const app = useApp(); const st = useSettings();
@@ -75,7 +64,7 @@ export default function Montage({ active }: { active: boolean }) {
   const [captions, setCaptions] = useP('style', 'captions');
   const [trans, setTrans] = useP('style', 'trans');
   const [grade, setGrade] = useP('style', 'grade');
-  const [ui, setUi] = useState(0);
+  const [ui, setUi] = useState(0); const firstId = useRef(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [prog, setProg] = useState<number | null>(null);
   const result: VideoItem | null = app.videos.find((v) => v.id === P.generate.videoId) ?? null;
@@ -101,7 +90,7 @@ export default function Montage({ active }: { active: boolean }) {
   const noAI = !hasLLM();
   useEffect(() => { if (!nativeTtsSupported()) return; let ok = true; nativeVoices(lang).then((v) => { if (!ok) return; setNvoices(v); if (nativeVoice && !v.find((x) => x.id === nativeVoice)) setNativeVoice(''); }); return () => { ok = false; }; }, [lang]); // eslint-disable-line
 
-  useEffect(() => { pipe.current = { blobs: {}, clips: null, durs: null, music: null, audioEng: '' }; alt.current = { script: false, media: 0, audio: false, render: false }; setPhases(PHASES0.map((p) => ({ ...p }))); setUi((u) => (P.sampleId || P.script.scenes.length ? Math.min(u, 2) : u)); }, [P.id]); // eslint-disable-line
+  useEffect(() => { pipe.current = { blobs: {}, clips: null, durs: null, music: null, audioEng: '' }; alt.current = { script: false, media: 0, audio: false, render: false }; setPhases(PHASES0.map((p) => ({ ...p }))); if (firstId.current) firstId.current = false; else setUi(P.script.scenes.length ? 1 : 0); }, [P.id]); // eslint-disable-line
   const setPh = (id: PhaseId, p: Partial<PhaseView>) => setPhases((ps) => ps.map((x) => (x.id === id ? { ...x, ...p } : x)));
   const palIdx = () => PAL_BY.find(([r]) => r.test(S.current.idea))?.[1] ?? 6;
   const curPal = () => { const pi = getProject().style.pal; return PALETTES[pi >= 0 && pi < PALETTES.length ? pi : palIdx()]; };
@@ -141,7 +130,7 @@ export default function Montage({ active }: { active: boolean }) {
     if (!cv || !active) return; const g = cv.getContext('2d')!; let raf = 0;
     const loop = () => {
       raf = requestAnimationFrame(loop); if (rendering.current) return; const sc = S.current.scenes;
-      if (!sc.length) { drawMotionScene(g, w, h, (performance.now() / 1000) % 4, 4, { title: 'Tu idea en vídeo', sub: 'Elige una plantilla', art: 'rocket' }, { pal: curPal(), idx: 0, total: 1 }); return; }
+      if (!sc.length) { drawMotionScene(g, w, h, (performance.now() / 1000) % 4, 4, { title: 'Tu idea en vídeo', sub: 'Elige un ejemplo', art: 'rocket' }, { pal: curPal(), idx: 0, total: 1 }); return; }
       const durs = sc.map((s) => estDur(s, S.current.rate)), T = durs.reduce((a, b) => a + b, 0); const t = (performance.now() / 1000) % T;
       let acc = 0, i = 0; while (i < sc.length - 1 && t >= acc + durs[i]) { acc += durs[i]; i++; }
       fallbackFrame(g, i, t - acc, durs[i]);
@@ -149,21 +138,27 @@ export default function Montage({ active }: { active: boolean }) {
   }, [cv, active, w, h]); // eslint-disable-line
 
   // ---------- Fase 1: guion
+  /** ETAPA 1 · Analizar idea: propone un storyboard editable. No renderiza ni guarda nada. */
   const genScript = async (text = idea): Promise<string> => {
-    if (!text.trim()) { app.toast('Escribe tu idea'); throw new Error('Falta la idea'); }
-    setIdea(text); S.current.idea = text; setBusy('guion'); setPh('script', { state: 'run', err: undefined, engine: undefined, detail: undefined });
+    if (!text.trim()) { app.toast('Escribe o dicta tu idea'); throw new Error('Falta la idea'); }
+    setIdea(text); S.current.idea = text; setBusy('analizando'); setPh('script', { state: 'run', err: undefined, engine: undefined, detail: undefined });
     try {
-      let sc: MScene[]; let eng = 'Local';
+      let sc: MScene[]; let eng = 'Estructurador local'; let cat = ''; let tone = '';
       if (hasLLM() && !alt.current.script) {
         try {
-          const r = await llmJSON('Eres guionista y director de vídeos cortos. Devuelve JSON {"scenes":[{"narration":"frase natural de locución (máx 22 palabras)","title":"texto en pantalla (máx 6 palabras)","sub":"opcional","category":"intro|text|subs|corp|social|cta|lower","visual":"English video-generation prompt: concrete cinematic shot, subject, action, camera movement, lighting, photorealistic, no text","keywords":"2-3 English words for a stock-footage search"}]} con 5 escenas: gancho, problema, solución, prueba y llamada a la acción. Locución y títulos en el mismo idioma que la idea.', text + (userContext() ? '\n' + userContext() : ''));
-          sc = (r.scenes ?? r).slice(0, 8).map((x: any) => ({ id: Math.random().toString(36).slice(2), text: String(x.narration ?? ''), title: String(x.title ?? ''), sub: String(x.sub ?? ''), cat: catOf(x.category) ? x.category : 'text', visual: x.visual ? String(x.visual) : undefined, kw: x.keywords ? String(x.keywords) : undefined }));
+          const arts = Object.keys(ART_LABEL).join('|');
+          const r = await llmJSON(`Eres guionista de vídeos cortos verticales (Reels) y director de motion graphics. Analiza el TEMA que pide el usuario (puede ser de cualquier ámbito: ciencia, tecnología, historia, psicología, arte, educación, estilo de vida, cuentos, negocio local…) y devuelve SOLO JSON: {"category":"ciencia|tecnologia|historia|astronomia|psicologia|habitos|arte|educacion|cultura|negocio|finanzas|general","tone":"tono en 2-3 palabras","scenes":[{"narration":"frase natural de locución (máx 24 palabras), informativa y fiel al tema","title":"titular en pantalla (máx 5 palabras)","sub":"opcional, 2-3 palabras","art":"una de: ${arts}","keywords":"2-3 English words for stock footage"}]}. Haz 5 o 6 escenas: apertura natural, desarrollo claro y cierre. NO uses tono publicitario ni ganchos de venta salvo que el tema sea explícitamente un negocio o producto. Locución y titulares en el idioma de la idea.`, text + (userContext() ? '\n' + userContext() : ''));
+          sc = (r.scenes ?? r).slice(0, 8).map((x: any) => ({ id: Math.random().toString(36).slice(2), text: String(x.narration ?? ''), title: String(x.title ?? ''), sub: String(x.sub ?? ''), cat: 'text' as CatId, art: ART_LABEL[x.art as keyof typeof ART_LABEL] ? String(x.art) : undefined, visual: x.visual ? String(x.visual) : undefined, kw: x.keywords ? String(x.keywords) : undefined }));
+          if (!sc.length) throw new Error('La IA no devolvió escenas'); sc[0].cat = 'intro'; cat = String(r.category ?? ''); tone = String(r.tone ?? '');
           eng = getSettings().geminiKey ? 'Gemini' : 'OpenAI';
-        } catch (e: any) { const ex = explainError(e, getSettings().geminiKey ? 'Gemini' : 'OpenAI'); logAdd('warn', 'montage', `LLM falló → guion local · ${ex.title}: ${ex.detail}`); sc = localScript(text); }
-      } else { sc = localScript(text); if (!hasLLM()) { app.toast('Sin API Key de IA: se usó la plantilla básica de guion'); logAdd('warn', 'montage', 'Sin API Key de IA (Gemini/OpenAI en modo Cloud): guion generado con plantilla básica local'); } }
-      setScenes(sc); S.current.scenes = sc; setResult(null); markDone('concept'); setPhase('script', { topic: topicOf(text) }, false); markDone('script'); pipe.current = { ...pipe.current, blobs: {}, clips: null, durs: null, music: null };
-      setPh('script', { state: 'ok', engine: eng, detail: `${sc.length} escenas` }); logAdd('ok', 'montage', `Guion listo: ${sc.length} escenas (${eng})`, eng);
-      return `Guion de ${sc.length} escenas`;
+        } catch (e: any) { const ex = explainError(e, getSettings().geminiKey ? 'Gemini' : 'OpenAI'); logAdd('warn', 'montage', `LLM falló → estructurador local · ${ex.title}: ${ex.detail}`); app.toast('La IA falló: uso el estructurador local'); const a = analyzeLocal(text); sc = a.scenes; cat = a.category; tone = a.tone; }
+      } else {
+        const a = analyzeLocal(text, undefined); sc = a.scenes; cat = a.category; tone = a.tone;
+        if (!hasLLM()) { app.toast('Sin API Key de IA: estructura local, revisa y edita las escenas'); logAdd('warn', 'montage', 'Sin API Key de IA (Gemini/OpenAI en modo Cloud): storyboard creado con el estructurador local multitema'); }
+      }
+      setScenes(sc); S.current.scenes = sc; setResult(null); markDone('concept'); setPhase('concept', { category: cat, analyzed: text, ...(tone ? { tone } : {}) }, false); setPhase('script', { topic: topicOf(text) }, false); markDone('script'); pipe.current = { ...pipe.current, blobs: {}, clips: null, durs: null, music: null };
+      setPh('script', { state: 'ok', engine: eng, detail: `${sc.length} escenas` }); logAdd('ok', 'montage', `Storyboard listo: ${sc.length} escenas (${eng}) · categoría ${cat || 'general'}`, eng);
+      return `Storyboard de ${sc.length} escenas`;
     } finally { setBusy(null); }
   };
 
@@ -311,16 +306,17 @@ export default function Montage({ active }: { active: boolean }) {
   };
   useEffect(() => () => { prevAC.current?.close(); }, []);
 
+  /** ETAPA 2 · Generar vídeo: solo con un storyboard ya analizado y revisado. */
   const renderFinal = async (): Promise<string> => {
-    if (!S.current.scenes.length && !S.current.idea.trim()) { app.toast('Escribe tu idea o elige una plantilla'); throw new Error('Falta la idea'); }
-    const it = await runFrom(S.current.scenes.length ? 'media' : 'script'); if (!it) throw new Error('Hay un proceso en curso o un paso falló: revisa el monitor');
+    if (!S.current.scenes.length) { app.toast('Primero pulsa «Analizar idea» y revisa las escenas'); throw new Error('Falta analizar la idea'); }
+    const it = await runFrom('media'); if (!it) throw new Error('Hay un proceso en curso o un paso falló: revisa el monitor');
     return `Vídeo final "${it.name}" listo para revisar (${(it.duration ?? 0).toFixed(0)} s, ${pipe.current.audioEng})`;
   };
+  /** Para el asistente de chat: solo ejecuta la ETAPA 1 (analizar). El usuario revisa y pulsa «Generar vídeo». */
   const autopilot = async (text = idea): Promise<string> => {
-    const base = text || S.current.idea; if (!base.trim()) { app.toast('Escribe tu idea primero'); throw new Error('Falta la idea'); }
-    app.setTab('montage'); resetPipe(); setIdea(base); S.current.idea = base; markDone('style', false);
-    const it = await runFrom('script'); if (!it) throw new Error('El proceso no terminó: revisa el monitor de fases');
-    return `Vídeo final "${it.name}" listo: se abrió la pantalla de revisión para que confirmes si lo guardas en la galería`;
+    const base = text || S.current.idea; if (!base.trim()) { app.toast('Escribe o dicta tu idea primero'); throw new Error('Falta la idea'); }
+    app.setTab('montage'); resetPipe(); setIdea(base); S.current.idea = base; setUi(1); const r = await genScript(base);
+    return `${r} listo para revisar. Abre Montage, ajusta las escenas y pulsa «Generar vídeo» (no se renderiza ni se guarda nada automáticamente).`;
   };
   const aRef = useRef(autopilot); aRef.current = autopilot;
   useEffect(() => { registerAgent('montage', { autopilot: (a) => aRef.current(a?.idea) }); }, []);
@@ -336,16 +332,80 @@ export default function Montage({ active }: { active: boolean }) {
   );
   const Note = ({ children, tone = 'amber' }: { children: React.ReactNode; tone?: 'amber' | 'sky' }) => <div className={`flex gap-2 text-xs rounded-2xl p-3 border ${tone === 'amber' ? 'text-amber-200 bg-amber-500/10 border-amber-500/30' : 'text-sky-200 bg-sky-500/10 border-sky-500/30'}`}><Info size={15} className="shrink-0 mt-0.5" /><span>{children}</span></div>;
 
+  // ---------- Dictado por voz (SpeechRecognizer nativo)
+  const [listening, setListening] = useState(false); const stopDict = useRef<null | (() => void)>(null); const dictBase = useRef('');
+  const toggleDict = async () => {
+    if (listening) { stopDict.current?.(); return; }
+    dictBase.current = idea.trim() ? idea.trimEnd() + ' ' : '';
+    try {
+      stopDict.current = await startDictation(lang, { onPartial: (t) => setIdea(dictBase.current + t), onFinal: (t) => { if (t) { dictBase.current = dictBase.current + t + ' '; setIdea(dictBase.current.trimEnd()); } }, onError: (m) => { app.toast('🎤 ' + m); logAdd('warn', 'dictado', m); setListening(false); }, onState: setListening });
+    } catch (e: any) { app.toast('🎤 ' + String(e?.message ?? e).slice(0, 160)); logAdd('error', 'dictado', String(e?.message ?? e)); setListening(false); }
+  };
+  useEffect(() => () => { stopDict.current?.(); }, []);
+  const analyzed = !!scenes.length; const ideaChanged = analyzed && P.concept.analyzed && P.concept.analyzed.trim() !== idea.trim();
+
   return (
     <div className="p-4 space-y-4 pb-28">
       <LiveCanvas active={active} width={w} height={h} setRef={setCv} />
-      <div className="flex gap-2">{stepBtn(0, 'Idea')}{stepBtn(1, 'Voz y acabado')}{stepBtn(2, 'Generar')}</div>
+      <div className="flex gap-2">{stepBtn(0, 'Idea')}{stepBtn(1, 'Escenas')}{stepBtn(2, 'Generar')}</div>
 
       {ui === 0 && (
         <div className="space-y-4">
-          <h2 className="text-lg font-extrabold">Paso 1 · Tu idea o plantilla</h2>
-          <Btn variant="hot" className="w-full min-h-[56px] text-base" onClick={() => app.setSamplesOpen(true)}><Sparkles size={19} /> Elegir plantilla de ejemplo</Btn>
-          <div><Label>O escribe tu idea</Label><textarea value={idea} onChange={(e) => setIdea(e.target.value)} rows={3} placeholder="Ej: Presentar mi app de recetas saludables para estudiantes" className="w-full bg-ink-700 rounded-2xl p-3 outline-none border border-white/10 focus:border-brand resize-none text-base" /></div>
+          <h2 className="text-lg font-extrabold">1 · Escribe o dicta tu idea <span className="text-zinc-400 font-semibold">(o elige un ejemplo)</span></h2>
+          <div className="relative">
+            <textarea value={idea} onChange={(e) => setIdea(e.target.value)} rows={4} placeholder="Ej: Por qué el cielo es azul · La historia del café · Cómo funciona un motor eléctrico" className={`w-full bg-ink-700 rounded-2xl p-3 pr-16 outline-none border resize-none text-base ${listening ? 'border-red-500 ring-2 ring-red-500/40' : 'border-white/10 focus:border-brand'}`} aria-label="Tu idea" />
+            <button onClick={toggleDict} className={`absolute right-2 top-2 w-12 h-12 rounded-full grid place-items-center ${listening ? 'bg-red-500 text-white' : 'bg-brand/80 text-white'}`} aria-label={listening ? 'Parar dictado' : 'Dictar idea por voz'} aria-pressed={listening}>
+              {listening && <span className="absolute inset-0 rounded-full bg-red-500/60 animate-ping" />}<Mic size={22} className="relative" />
+            </button>
+          </div>
+          {listening && <div className="flex items-center gap-2 text-sm font-bold text-red-300" role="status" aria-live="polite"><span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" /> Escuchando… habla ahora <span className="ml-auto text-[11px] font-normal text-zinc-400">toca el micro para parar</span></div>}
+          {!dictationSupported() && <p className="text-[11px] text-zinc-500">El dictado por voz funciona en la app de Android.</p>}
+          <Btn variant="soft" className="w-full min-h-[52px]" onClick={() => app.setSamplesOpen(true)}><Sparkles size={18} /> Elegir un ejemplo</Btn>
+          {noAI && <Note><b>Sin API Key de IA: se usará plantilla básica de guion.</b> {st.mode !== 'cloud' && (st.geminiKey || st.openaiKey) ? 'Tienes clave pero el Modo API Cloud está desactivado. ' : ''}El estructurador local propone una estructura según el tema; edita luego cada escena. Para un guion redactado por IA activa el Modo Cloud y añade tu clave de Gemini u OpenAI en Ajustes (⚙).</Note>}
+          <Btn variant="hot" className="w-full min-h-[58px] text-base" onClick={() => genScript().then(() => setUi(1)).catch((e) => app.toast('❌ ' + String(e.message).slice(0, 80)))} disabled={!!busy || prog !== null || !idea.trim() || listening}>{busy === 'analizando' ? <Loader2 className="animate-spin" size={19} /> : <Wand2 size={19} />} {busy === 'analizando' ? 'Analizando…' : 'Analizar idea'}</Btn>
+          <p className="text-[11px] text-zinc-500 text-center">Analizar solo propone un storyboard para que lo revises. No se genera ni se guarda ningún vídeo todavía.</p>
+          {analyzed && <Btn variant="ghost" className="w-full" onClick={() => setUi(1)}>Ya tengo escenas · ir a revisarlas</Btn>}
+        </div>
+      )}
+
+      {ui === 1 && (
+        <div className="space-y-4">
+          <h2 className="text-lg font-extrabold">2 · Revisa y ajusta las escenas</h2>
+          {!analyzed ? (
+            <Card className="space-y-3 text-center"><p className="text-sm text-zinc-400">Todavía no hay storyboard. Escribe tu idea y pulsa «Analizar idea».</p><Btn variant="primary" className="w-full" onClick={() => setUi(0)}><ArrowLeft size={16} /> Volver a la idea</Btn></Card>
+          ) : (<>
+            <Card className="space-y-3">
+              <div className="text-xs text-zinc-500">Idea analizada</div><div className="text-sm text-zinc-200 line-clamp-2">{P.concept.analyzed || idea}</div>
+              <div className="grid grid-cols-2 gap-2">
+                <div><Label>Categoría detectada</Label><select value={P.concept.category || 'general'} onChange={(e) => setPhase('concept', { category: e.target.value })} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 outline-none text-sm">{CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></div>
+                <div><Label>Tono</Label><input value={P.concept.tone} onChange={(e) => setPhase('concept', { tone: e.target.value })} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 outline-none text-sm" /></div>
+              </div>
+              <div className="text-xs text-zinc-400">{scenes.length} escenas · duración estimada ~{total.toFixed(0)} s</div>
+              {ideaChanged && <Note>Has cambiado la idea desde el análisis. Pulsa «Volver a analizar» para actualizar el storyboard (o ignora este aviso para mantenerlo).</Note>}
+              <div className="grid grid-cols-2 gap-2"><Btn variant="soft" className="!min-h-[48px] text-xs" onClick={() => genScript().catch((e) => app.toast('❌ ' + String(e.message).slice(0, 80)))} disabled={!!busy}>{busy === 'analizando' ? <Loader2 className="animate-spin" size={16} /> : <RefreshCw size={15} />} Volver a analizar</Btn><Btn variant="ghost" className="!min-h-[48px] text-xs" onClick={() => { const a = analyzeLocal(idea, P.concept.category || 'general'); setScenes(a.scenes); S.current.scenes = a.scenes; setPhase('concept', { tone: a.tone, analyzed: idea }, false); app.toast('Estructura de «' + a.label + '» aplicada'); }} disabled={!!busy}>Usar estructura de esta categoría</Btn></div>
+            </Card>
+            <div className="space-y-2">
+              {scenes.map((sc, i) => (
+                <Card key={sc.id} className="!p-3 space-y-2">
+                  <div className="flex items-center gap-2"><span className="w-7 h-7 rounded-full bg-brand/25 text-brand-soft text-xs font-bold grid place-items-center">{i + 1}</span><span className="flex-1 text-xs text-zinc-400">~{estDur(sc, rate).toFixed(1)} s</span>
+                    <button onClick={() => { setScenes((x) => x.filter((_, k) => k !== i)); app.toast('Escena eliminada'); }} className="w-11 h-11 grid place-items-center text-red-400" aria-label="Eliminar escena"><Trash2 size={17} /></button></div>
+                  <div><div className="text-[10px] font-bold tracking-wider text-zinc-500 uppercase mb-1">Locución</div><textarea value={sc.text} onChange={(e) => patch(i, { text: e.target.value })} rows={3} className="w-full bg-ink-700 rounded-xl p-2.5 text-[15px] outline-none border border-white/10 focus:border-brand resize-none" aria-label="Texto de la locución" /></div>
+                  <input value={sc.title} onChange={(e) => patch(i, { title: e.target.value })} placeholder="Titular en pantalla" className="w-full h-11 px-3 rounded-xl bg-ink-700 border border-white/10 outline-none focus:border-brand text-sm" aria-label="Titular en pantalla" />
+                  <div className="rounded-xl bg-white/5 p-2 space-y-1.5"><div className="text-[10px] font-bold tracking-wider text-zinc-500 uppercase">Ilustración de la escena</div><div className="text-xs text-zinc-300">{ART_DESC[pickArt(`${sc.title} ${sc.text} ${sc.kw ?? ''}`, i, sc.art)]}</div>
+                    <select value={sc.art ?? ''} onChange={(e) => patch(i, { art: e.target.value || undefined })} className="w-full h-11 px-3 rounded-xl bg-ink-700 border border-white/10 outline-none text-sm" aria-label="Cambiar ilustración"><option value="">Automática según el texto</option>{Object.entries(ART_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
+                </Card>
+              ))}
+              <Btn variant="ghost" className="w-full" onClick={() => setScenes((x) => [...x, { id: Math.random().toString(36).slice(2), cat: 'text', text: 'Nueva escena', title: 'Título', sub: '' }])}><Plus size={17} /> Añadir escena</Btn>
+            </div>
+            <SuggestPanel phase="script" disabled={!scenes.length} />
+            <div className="grid grid-cols-2 gap-2"><Btn variant="ghost" onClick={() => setUi(0)}><ArrowLeft size={16} /> Atrás</Btn><Btn variant="primary" onClick={() => { markDone('script'); setUi(2); }} disabled={!scenes.length}>Siguiente</Btn></div>
+          </>)}
+        </div>
+      )}
+
+      {ui === 2 && (
+        <div className="space-y-4">
+          <h2 className="text-lg font-extrabold">3 · Elige voz y estilo, y genera</h2>
           <div>
             <Label>Tipo de imágenes</Label>
             <div className="grid grid-cols-2 gap-2">
@@ -355,35 +415,6 @@ export default function Montage({ active }: { active: boolean }) {
             {modeSel === 'pix' && !pixOk && <div className="mt-2 space-y-2"><Note>Para usar clips de Pixabay necesitas activar el <b>Modo API Cloud</b> y pegar tu clave de Pixabay en Ajustes. Mientras tanto se usará la animación ilustrada.</Note><Btn variant="soft" className="w-full" onClick={() => app.setSettingsOpen(true)}><Settings size={16} /> Abrir Ajustes</Btn></div>}
             {modeSel === 'other' && <p className="text-[11px] text-zinc-500 mt-1.5">Ahora se usa el origen avanzado elegido en Ajustes: {engineChain().map((e) => ENG_LABEL[e]).join(' → ')}.</p>}
           </div>
-          {noAI && <Note><b>Sin API Key de IA: se usará plantilla básica de guion.</b> {st.mode !== 'cloud' && (st.geminiKey || st.openaiKey) ? 'Tienes clave pero el Modo API Cloud está desactivado. ' : ''}Para un guion redactado por IA activa el Modo Cloud y añade tu clave de Gemini u OpenAI en Ajustes (⚙).</Note>}
-          <Btn variant="soft" className="w-full" onClick={() => genScript().catch((e) => app.toast('❌ ' + String(e.message).slice(0, 80)))} disabled={!!busy || prog !== null || !idea.trim()}>{busy === 'guion' ? <Loader2 className="animate-spin" size={17} /> : <Wand2 size={17} />} {scenes.length ? 'Volver a crear el guion' : 'Crear guion'} {hasLLM() ? '(IA)' : '(plantilla básica)'}</Btn>
-          {scenes.length > 0 && (
-            <details open className="rounded-2xl bg-ink-800/60 p-2">
-              <summary className="min-h-[44px] flex items-center px-2 text-sm font-bold cursor-pointer">Guion · {scenes.length} escenas · ~{total.toFixed(0)} s</summary>
-              <div className="space-y-2 mt-2">
-                {scenes.map((sc, i) => (
-                  <Card key={sc.id} className="!p-3 space-y-2">
-                    <div className="flex items-center gap-2"><span className="w-7 h-7 rounded-full bg-brand/25 text-brand-soft text-xs font-bold grid place-items-center">{i + 1}</span><span className="flex-1 text-xs text-zinc-400">~{estDur(sc, rate).toFixed(1)} s</span>
-                      <button onClick={() => { setScenes((x) => x.filter((_, k) => k !== i)); app.toast('Escena eliminada'); }} className="w-11 h-11 grid place-items-center text-red-400" aria-label="Eliminar escena"><Trash2 size={17} /></button></div>
-                    <textarea value={sc.text} onChange={(e) => patch(i, { text: e.target.value })} rows={2} className="w-full bg-ink-700 rounded-xl p-2.5 text-[15px] outline-none border border-white/10 focus:border-brand resize-none" aria-label="Texto de la locución" />
-                    <input value={sc.title} onChange={(e) => patch(i, { title: e.target.value })} placeholder="Titular en pantalla" className="w-full h-11 px-3 rounded-xl bg-ink-700 border border-white/10 outline-none focus:border-brand text-sm" />
-                    <select value={sc.art ?? ''} onChange={(e) => patch(i, { art: e.target.value || undefined })} className="w-full h-11 px-3 rounded-xl bg-ink-700 border border-white/10 outline-none text-sm" aria-label="Ilustración"><option value="">Ilustración automática</option>{Object.entries(ART_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-                  </Card>
-                ))}
-                <Btn variant="ghost" className="w-full" onClick={() => setScenes((x) => [...x, { id: Math.random().toString(36).slice(2), cat: 'text', text: 'Nueva escena', title: 'Título', sub: '' }])}><Plus size={17} /> Añadir escena</Btn>
-              </div>
-            </details>
-          )}
-          <details className="rounded-2xl bg-ink-800/60 p-2"><summary className="min-h-[44px] flex items-center px-2 text-sm font-bold cursor-pointer">Más opciones (título y tono)</summary>
-            <div className="grid grid-cols-2 gap-2 mt-2"><input value={P.concept.title} onChange={(e) => setPhase('concept', { title: e.target.value })} placeholder="Título" className="h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 outline-none text-sm" /><input value={P.concept.tone} onChange={(e) => setPhase('concept', { tone: e.target.value })} placeholder="Tono: cálido, épico…" className="h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 outline-none text-sm" /></div></details>
-          <SuggestPanel phase="concept" />
-          <Btn variant="primary" className="w-full min-h-[52px]" onClick={() => { markDone('concept'); setUi(1); }} disabled={!idea.trim() && !scenes.length}>Siguiente: Voz y acabado</Btn>
-        </div>
-      )}
-
-      {ui === 1 && (
-        <div className="space-y-4">
-          <h2 className="text-lg font-extrabold">Paso 2 · Voz y acabado</h2>
           <Label>Voz</Label>
 
           <div><Label>Motor de voz</Label><div className="flex gap-2 overflow-x-auto"><Pill on={engine === 'auto'} onClick={() => setEngine('auto')}>Automático</Pill><Pill on={engine === 'eleven'} onClick={() => (st.elevenKey && cloudOK ? setEngine('eleven') : app.toast('Añade tu clave ElevenLabs y activa el Modo Cloud en Ajustes'))}>ElevenLabs</Pill><Pill on={engine === 'openai'} onClick={() => (st.openaiKey && cloudOK ? setEngine('openai') : app.toast('Añade tu clave OpenAI y activa el Modo Cloud en Ajustes'))}>OpenAI TTS</Pill><Pill on={engine === 'native'} onClick={() => (nativeTtsSupported() ? setEngine('native') : app.toast('La voz nativa solo existe en la app Android'))}>Android (gratis){!nativeTtsSupported() && ' ✕'}</Pill><Pill on={engine === 'none'} onClick={() => setEngine('none')}>Sin voz</Pill></div>
@@ -432,18 +463,10 @@ export default function Montage({ active }: { active: boolean }) {
           <div><Label>Color grading</Label><div className="flex gap-2 overflow-x-auto">{GRADES.map((gr) => <Pill key={gr.id} on={grade === gr.id} onClick={() => setGrade(gr.id)}>{gr.label}</Pill>)}</div></div>
           <div><Label>Transición entre escenas</Label><div className="flex gap-2"><Pill on={trans === 'cross'} onClick={() => setTrans('cross')} className="flex-1">Fundido encadenado</Pill><Pill on={trans === 'zoom'} onClick={() => setTrans('zoom')} className="flex-1">Zoom con desenfoque</Pill></div></div>
             </div></details>
-          <SuggestPanel phase="style" />
-          <div className="grid grid-cols-2 gap-2"><Btn variant="ghost" onClick={() => setUi(0)}><ArrowLeft size={16} /> Atrás</Btn><Btn variant="primary" onClick={() => { markDone('style'); setUi(2); }}>Siguiente</Btn></div>
-        </div>
-      )}
-
-      {ui === 2 && (
-        <div className="space-y-4">
-          <h2 className="text-lg font-extrabold">Paso 3 · Generar y guardar</h2>
           <Card className="space-y-1 text-sm"><div className="text-zinc-300 truncate">«{P.concept.title || idea.slice(0, 50) || 'Sin título'}»</div>
-            <div className="text-xs text-zinc-500">{scenes.length ? `${scenes.length} escenas · ~${total.toFixed(0)} s` : 'El guion se creará automáticamente'} · {aspect} · {modeSel === 'pix' && pixOk ? 'Clips Pixabay' : modeSel === 'other' ? ENG_LABEL[engineChain()[0]] : 'Animación ilustrada'} · {{ eleven: 'ElevenLabs', openai: 'OpenAI TTS', native: 'voz de Android', none: 'sin voz' }[effEngine]}</div></Card>
+            <div className="text-xs text-zinc-500">{scenes.length ? `${scenes.length} escenas · ~${total.toFixed(0)} s` : 'Primero analiza la idea'} · {aspect} · {modeSel === 'pix' && pixOk ? 'Clips Pixabay' : modeSel === 'other' ? ENG_LABEL[engineChain()[0]] : 'Animación ilustrada'} · {{ eleven: 'ElevenLabs', openai: 'OpenAI TTS', native: 'voz de Android', none: 'sin voz' }[effEngine]}</div></Card>
           {voiceNote && <Note>{voiceNote}</Note>}
-          <Btn variant="hot" className="w-full min-h-[60px] text-base" onClick={() => renderFinal().catch((e) => app.toast('❌ ' + String(e.message).slice(0, 90)))} disabled={prog !== null || !!busy || (!scenes.length && !idea.trim())}>{prog !== null ? <Loader2 className="animate-spin" size={19} /> : <Rocket size={19} />} {result ? 'Generar de nuevo' : 'Generar vídeo'}</Btn>
+          <Btn variant="hot" className="w-full min-h-[60px] text-base" onClick={() => renderFinal().catch((e) => app.toast('❌ ' + String(e.message).slice(0, 90)))} disabled={prog !== null || !!busy || !scenes.length}>{prog !== null ? <Loader2 className="animate-spin" size={19} /> : <Rocket size={19} />} {result ? 'Generar de nuevo' : 'Generar vídeo'}</Btn>
           {prog !== null && <div className="space-y-2"><Progress value={prog} label={busy ?? 'Procesando…'} /><Btn variant="danger" className="w-full" onClick={() => { stopFlag.current.cancelled = true; app.toast('Cancelando…'); }}><Square size={16} /> Cancelar</Btn><p className="text-[11px] text-zinc-500 text-center">Mantén la pantalla encendida mientras se graba (~{total.toFixed(0)} s).</p></div>}
           <PhaseMonitor phases={phases} onRetry={retry} onAlt={useAlt} busy={running.current || prog !== null} />
           {result && prog === null && (
@@ -454,7 +477,7 @@ export default function Montage({ active }: { active: boolean }) {
               <p className="text-[11px] text-zinc-500">No se guarda nada en tu teléfono hasta que pulses «Guardar en galería» en la vista previa.</p>
             </Card>
           )}
-          <Btn variant="ghost" className="w-full" onClick={() => setUi(1)}><ArrowLeft size={16} /> Volver a Voz y acabado</Btn>
+          <Btn variant="ghost" className="w-full" onClick={() => setUi(1)}><ArrowLeft size={16} /> Volver a las escenas</Btn>
         </div>
       )}
     </div>
