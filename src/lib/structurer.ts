@@ -2,6 +2,12 @@
 import type { MScene } from './project';
 import type { ArtId } from './motion';
 import { pickArt } from './motion';
+import { TRIVIA } from './trivia';
+import type { Pose, Prop } from './characters';
+
+/** Pose y objeto por defecto por tema, para los patrones genéricos. */
+const POSES: Pose[] = ['pointing', 'shocked', 'thinking', 'running', 'celebrating'];
+const PROP_BY_ART: Record<string, Prop> = { flask: 'beaker', atom: 'atom', neural: 'brain', nodes: 'gears', code: 'gears', book: 'book', film: 'film', orbit: 'moon', moonfade: 'moon', dream: 'moon', bars: 'chart', line: 'chart', coffee: 'coffee', espresso: 'coffee', latte: 'coffee', cafe: 'coffee', bulb: 'question', scale: 'question', star: 'trophy', coin: 'chart', dumbbell: 'trophy' };
 
 export interface Analysis { category: string; label: string; tone: string; scenes: MScene[]; engine: string }
 type Sc = [ArtId, string, string, string]; // arte, narración, titular, sub
@@ -22,7 +28,7 @@ const CATS: Cat[] = [
   { id: 'finanzas', label: 'Finanzas', tone: 'sereno y confiable', re: /dinero|ahorr|inversi|finanz|econom|presupuesto|deuda|banco|inter[eé]s/i, mk: (t, s) => [['coin', `Hablemos de ${t} sin tecnicismos.`, s, 'Finanzas'], ['bars', 'Primero, mira con claridad cuánto entra y cuánto sale cada mes.', 'Entradas y salidas', ''], ['scale', 'Después, decide con calma qué es necesario y qué puede esperar.', 'Necesario o deseable', ''], ['line', 'Con constancia, incluso las cantidades pequeñas crecen con el tiempo.', 'El tiempo trabaja a tu favor', ''], ['steps', 'Empieza con un paso hoy mismo. La regularidad importa más que la cantidad.', 'Empieza hoy', '']] },
   { id: 'general', label: 'Tema general', tone: 'claro y natural', re: /./, mk: (t, s) => [['bulb', `Hoy vamos a hablar de ${t}, y de por qué merece tu atención.`, s, 'Vamos a ello'], ['callout', 'Lo primero que conviene saber es la idea principal, explicada sin rodeos.', 'La idea principal', ''], ['cards', 'Después, tres detalles que ayudan a entenderlo mejor y a recordarlo.', 'Tres detalles clave', ''], ['timeline', 'Y por último, cómo ha ido cambiando con el tiempo y hacia dónde puede ir.', 'Cómo ha cambiado', ''], ['star', 'Si te ha servido, guárdalo y compártelo con alguien a quien le pueda interesar.', 'Para recordar', '']] },
 ];
-export const CATEGORIES = CATS.map((c) => ({ id: c.id, label: c.label }));
+export const CATEGORIES = [...TRIVIA.map((c) => ({ id: c.id, label: c.label })), ...CATS.map((c) => ({ id: c.id, label: c.label }))];
 
 /** Extrae el tema real de la petición ("hazme un vídeo sobre X" → "X"). */
 export function topicFrom(idea: string): string {
@@ -34,9 +40,16 @@ export function topicFrom(idea: string): string {
 const shortTitle = (t: string) => { const w = t.split(/\s+/).slice(0, 5).join(' '); return w.charAt(0).toUpperCase() + w.slice(1); };
 
 export function analyzeLocal(idea: string, forced?: string): Analysis {
+  const tp = forced ? TRIVIA.find((p) => p.id === forced) : TRIVIA.find((p) => p.re.test(idea));
+  if (tp) {
+    const scenes: MScene[] = tp.scenes.map(([art, pose, prop, text, title, sub]) => ({ id: uid(), cat: 'text', art, pose, prop, text, title, sub, kw: pickArt(text + title, 0, art) }));
+    scenes[0].cat = 'intro';
+    return { category: tp.id, label: tp.label, tone: tp.tone, scenes, engine: 'Curiosidades offline' };
+  }
   const c = (forced && CATS.find((x) => x.id === forced)) || CATS.find((x) => x.re.test(idea)) || CATS[CATS.length - 1];
   const t = topicFrom(idea), s = shortTitle(t);
   const scenes: MScene[] = c.mk(t, s).map(([art, text, title, sub]) => ({ id: uid(), cat: 'text', art, text, title, sub, kw: pickArt(text + title, 0, art) }));
+  scenes.forEach((x, i) => { x.pose = i === scenes.length - 1 ? 'celebrating' : POSES[i % POSES.length]; x.prop = PROP_BY_ART[x.art ?? ''] ?? 'none'; });
   scenes[0].cat = 'intro';
   return { category: c.id, label: c.label, tone: c.tone, scenes, engine: 'Estructurador local' };
 }

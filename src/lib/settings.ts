@@ -12,8 +12,14 @@ export const ELEVEN_PREMADE = [
 export const ELEVEN_DEFAULT = ELEVEN_PREMADE[0].id;
 export const premadeVoiceOr = (id?: string) => (ELEVEN_PREMADE.find((v) => v.id === (id ?? '').trim())?.id ?? ELEVEN_DEFAULT);
 
+/** Limpia una clave pegada: quita espacios, saltos de línea, comillas y caracteres invisibles (U+200B…, BOM). */
+export const cleanKey = (v: unknown) => String(v ?? '').replace(/[\s\u200B-\u200D\u2060\uFEFF"'`]/g, '');
+const KEY_FIELDS = ['geminiKey', 'openaiKey', 'falKey', 'elevenKey', 'replicateKey', 'pexelsKey', 'pixabayKey'] as const;
+
 export interface Settings {
   mode: 'local' | 'cloud';
+  /** Proveedor de LLM para analizar ideas: auto = Gemini si hay clave, si no OpenAI */
+  llmProvider: 'auto' | 'gemini' | 'openai';
   geminiKey: string;
   openaiKey: string;
   falKey: string;
@@ -37,25 +43,36 @@ export interface Settings {
 }
 const KEY = 'avs.settings.v1';
 const DEFAULT: Settings = {
-  mode: 'local', geminiKey: '', openaiKey: '', falKey: '', elevenKey: '',
-  geminiModel: 'gemini-2.0-flash', openaiModel: 'gpt-4o-mini', elevenVoice: ELEVEN_DEFAULT,
+  mode: 'local', llmProvider: 'auto', geminiKey: '', openaiKey: '', falKey: '', elevenKey: '',
+  geminiModel: 'gemini-2.5-flash', openaiModel: 'gpt-4o-mini', elevenVoice: ELEVEN_DEFAULT,
   replicateKey: '', pexelsKey: '', pixabayKey: '', footage: 'auto', aiProvider: 'fal', aiMode: 't2v',
   falVideoModel: 'fal-ai/kling-video/v1.6/standard/text-to-video', falI2VModel: 'fal-ai/kling-video/v1.6/standard/image-to-video', falImageModel: 'fal-ai/flux/dev',
   repVideoModel: 'kwaivgi/kling-v1.6-standard', repImageModel: 'black-forest-labs/flux-schnell', grade: 'cine',
 };
+const normalize = (x: Settings): Settings => {
+  const o = { ...x }; for (const k of KEY_FIELDS) o[k] = cleanKey(o[k]);
+  if (!o.geminiModel || o.geminiModel === 'gemini-2.0-flash') o.geminiModel = 'gemini-2.5-flash'; // 2.0 ya no está disponible para claves nuevas
+  o.geminiModel = o.geminiModel.trim(); o.openaiModel = (o.openaiModel || 'gpt-4o-mini').trim();
+  return o;
+};
 let cur: Settings = (() => {
-  try { return { ...DEFAULT, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return DEFAULT; }
+  try { return normalize({ ...DEFAULT, ...JSON.parse(localStorage.getItem(KEY) || '{}') }); } catch { return DEFAULT; }
 })();
 const subs = new Set<() => void>();
 export const getSettings = () => cur;
 export function setSettings(p: Partial<Settings>) {
-  cur = { ...cur, ...p };
+  const q: Partial<Settings> = { ...p }; for (const k of KEY_FIELDS) if (k in q) q[k] = cleanKey(q[k]); // la clave guardada siempre está limpia
+  cur = { ...cur, ...q };
   try { localStorage.setItem(KEY, JSON.stringify(cur)); } catch { /* almacenamiento no disponible */ }
   subs.forEach((f) => f());
 }
 export const useSettings = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, getSettings);
 /** True si el modo Cloud está activo y hay al menos una clave de LLM. */
 export const hasLLM = () => cur.mode === 'cloud' && !!(cur.geminiKey || cur.openaiKey);
+/** Hay una clave de LLM guardada (sin importar el modo): «Analizar idea» la usa siempre que exista. */
+export const hasLLMKey = () => !!(cur.geminiKey || cur.openaiKey);
+/** Proveedor de LLM efectivo según la preferencia y las claves disponibles. */
+export const llmProviderNow = (): 'gemini' | 'openai' | null => (cur.llmProvider === 'openai' && cur.openaiKey ? 'openai' : cur.llmProvider === 'gemini' && cur.geminiKey ? 'gemini' : cur.geminiKey ? 'gemini' : cur.openaiKey ? 'openai' : null);
 export const hasSTT = () => cur.mode === 'cloud' && !!(cur.geminiKey || cur.openaiKey);
 export const hasAIVideo = () => cur.mode === 'cloud' && (cur.aiProvider === 'replicate' ? !!cur.replicateKey : !!cur.falKey);
 export const hasStock = () => cur.mode === 'cloud' && !!(cur.pexelsKey || cur.pixabayKey);

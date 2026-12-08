@@ -13,7 +13,7 @@ import { clearMusic, loadMusic, musicBuffer, setMusic } from '../lib/music';
 import { nativeSpeak, nativeTtsProblem, nativeTtsSupported, nativeVoices, type NativeVoice } from '../lib/nativeTts';
 import { hasWebAudio, newAudioContext } from '../lib/caps';
 import { elevenTTS, llmJSON, openaiTTS } from '../lib/apiClient';
-import { ELEVEN_DEFAULT, ELEVEN_PREMADE, getSettings, hasLLM, premadeVoiceOr, useSettings } from '../lib/settings';
+import { ELEVEN_DEFAULT, ELEVEN_PREMADE, getSettings, hasLLMKey, llmProviderNow, premadeVoiceOr, useSettings } from '../lib/settings';
 import { runFor, startRecording } from '../lib/recorder';
 import { registerAgent } from '../lib/agents';
 import { PHASES, acceptStale, addSuggestion, getProject, isStale, lockReason, markDone, resetProject, setCur, setPhase, useP, useProject, userContext, type MScene, type PhaseId as PId } from '../lib/project';
@@ -24,6 +24,7 @@ import PhaseMonitor, { type PhaseView } from '../components/PhaseMonitor';
 import { ApiError, explainError, logAdd, logClear } from '../lib/log';
 import { localKeywords } from '../lib/providers';
 import { analyzeLocal, CATEGORIES } from '../lib/structurer';
+import { POSES, PROPS, POSE_LABEL, PROP_LABEL, isPose, isProp } from '../lib/characters';
 import { startDictation, dictationSupported } from '../lib/nativeSpeech';
 import { ENG_LABEL, engineChain, fetchClip, pool, type Eng } from '../lib/footage';
 import { GRADES, captionAt, drawCover, finish, kenBurns, loadVisual, popCaption, ratioOf, transition, type GradeId, type Visual } from '../lib/compose';
@@ -87,7 +88,7 @@ export default function Montage({ active }: { active: boolean }) {
   const cloudOK = st.mode === 'cloud';
   const autoEngine = (): 'eleven' | 'openai' | 'native' | 'none' => (cloudOK && st.elevenKey ? 'eleven' : cloudOK && st.openaiKey ? 'openai' : nativeTtsSupported() ? 'native' : 'none');
   const effEngine = engine === 'auto' ? autoEngine() : engine;
-  const noAI = !hasLLM();
+  const noAI = !hasLLMKey(); const [aiErr, setAiErr] = useState<{ title: string; detail: string; text: string } | null>(null);
   useEffect(() => { if (!nativeTtsSupported()) return; let ok = true; nativeVoices(lang).then((v) => { if (!ok) return; setNvoices(v); if (nativeVoice && !v.find((x) => x.id === nativeVoice)) setNativeVoice(''); }); return () => { ok = false; }; }, [lang]); // eslint-disable-line
 
   useEffect(() => { pipe.current = { blobs: {}, clips: null, durs: null, music: null, audioEng: '' }; alt.current = { script: false, media: 0, audio: false, render: false }; setPhases(PHASES0.map((p) => ({ ...p }))); if (firstId.current) firstId.current = false; else setUi(P.script.scenes.length ? 1 : 0); }, [P.id]); // eslint-disable-line
@@ -96,7 +97,7 @@ export default function Montage({ active }: { active: boolean }) {
   const curPal = () => { const pi = getProject().style.pal; return PALETTES[pi >= 0 && pi < PALETTES.length ? pi : palIdx()]; };
   /** Motion graphics vectoriales locales (fondo animado + ilustración + tipografía cinética) */
   const fallbackFrame = (g: CanvasRenderingContext2D, i: number, lt: number, d: number) => {
-    const s = S.current.scenes[i]; drawMotionScene(g, w, h, lt, d, { title: s.title || s.text.split(/\s+/).slice(0, 5).join(' '), sub: s.sub, text: s.text, kw: s.kw, art: s.art }, { pal: curPal(), idx: i, total: S.current.scenes.length });
+    const s = S.current.scenes[i]; drawMotionScene(g, w, h, lt, d, { title: s.title || s.text.split(/\s+/).slice(0, 5).join(' '), sub: s.sub, text: s.text, kw: s.kw, art: s.art, pose: s.pose, prop: s.prop }, { pal: curPal(), idx: i, total: S.current.scenes.length });
   };
 
   // Composición de un fotograma: metraje real + Ken Burns + transición + grading + subtítulos CapCut
@@ -143,18 +144,27 @@ export default function Montage({ active }: { active: boolean }) {
     if (!text.trim()) { app.toast('Escribe o dicta tu idea'); throw new Error('Falta la idea'); }
     setIdea(text); S.current.idea = text; setBusy('analizando'); setPh('script', { state: 'run', err: undefined, engine: undefined, detail: undefined });
     try {
-      let sc: MScene[]; let eng = 'Estructurador local'; let cat = ''; let tone = '';
-      if (hasLLM() && !alt.current.script) {
+      let sc: MScene[]; let eng = 'Estructurador local'; let cat = ''; let tone = ''; setAiErr(null);
+      const prov = llmProviderNow();
+      if (prov && !alt.current.script) {
+        const provName = prov === 'gemini' ? 'Gemini' : 'OpenAI'; eng = provName;
         try {
-          const arts = Object.keys(ART_LABEL).join('|');
-          const r = await llmJSON(`Eres guionista de vídeos cortos verticales (Reels) y director de motion graphics. Analiza el TEMA que pide el usuario (puede ser de cualquier ámbito: ciencia, tecnología, historia, psicología, arte, educación, estilo de vida, cuentos, negocio local…) y devuelve SOLO JSON: {"category":"ciencia|tecnologia|historia|astronomia|psicologia|habitos|arte|educacion|cultura|negocio|finanzas|general","tone":"tono en 2-3 palabras","scenes":[{"narration":"frase natural de locución (máx 24 palabras), informativa y fiel al tema","title":"titular en pantalla (máx 5 palabras)","sub":"opcional, 2-3 palabras","art":"una de: ${arts}","keywords":"2-3 English words for stock footage"}]}. Haz 5 o 6 escenas: apertura natural, desarrollo claro y cierre. NO uses tono publicitario ni ganchos de venta salvo que el tema sea explícitamente un negocio o producto. Locución y titulares en el idioma de la idea.`, text + (userContext() ? '\n' + userContext() : ''));
-          sc = (r.scenes ?? r).slice(0, 8).map((x: any) => ({ id: Math.random().toString(36).slice(2), text: String(x.narration ?? ''), title: String(x.title ?? ''), sub: String(x.sub ?? ''), cat: 'text' as CatId, art: ART_LABEL[x.art as keyof typeof ART_LABEL] ? String(x.art) : undefined, visual: x.visual ? String(x.visual) : undefined, kw: x.keywords ? String(x.keywords) : undefined }));
-          if (!sc.length) throw new Error('La IA no devolvió escenas'); sc[0].cat = 'intro'; cat = String(r.category ?? ''); tone = String(r.tone ?? '');
-          eng = getSettings().geminiKey ? 'Gemini' : 'OpenAI';
-        } catch (e: any) { const ex = explainError(e, getSettings().geminiKey ? 'Gemini' : 'OpenAI'); logAdd('warn', 'montage', `LLM falló → estructurador local · ${ex.title}: ${ex.detail}`); app.toast('La IA falló: uso el estructurador local'); const a = analyzeLocal(text); sc = a.scenes; cat = a.category; tone = a.tone; }
+          const arts = Object.keys(ART_LABEL).join('|'), poses = POSES.join('|'), props = PROPS.filter((x) => x !== 'none').join('|');
+          const r = await llmJSON(`Eres guionista de Reels virales verticales de 30 segundos y director de motion graphics con personajes "monigote" (stick figures expresivos). Recibes un TEMA concreto (por ejemplo "Resident Evil", "curiosidades de videojuegos", "historia", "ciencia"). Escribe SIEMPRE en español un guion de EXACTAMENTE 5 escenas con DATOS REALES, ESPECÍFICOS y SORPRENDENTES sobre ESE tema exacto: nombres propios, fechas, cifras, anécdotas de producción, curiosidades verificables. PROHIBIDO el relleno genérico ("hoy vamos a hablar de…", "hay algo fascinante…", "te lo explico en pocos minutos"). Si no estás seguro de un dato, no lo inventes: elige otro que sí conozcas. Estructura: 1) gancho con el dato más impactante, 2-4) tres curiosidades distintas y concretas, 5) cierre memorable con un dato o una frase redonda. Devuelve SOLO JSON: {"category":"etiqueta corta del tema","tone":"tono en 2-3 palabras","scenes":[{"narration":"locución natural, máx 26 palabras, con el dato concreto","title":"titular en pantalla, máx 5 palabras, llamativo","sub":"2-3 palabras","art":"una de: ${arts}","characterPose":"una de: ${poses} (pointing=señala algo, shocked=sorpresa, thinking=duda/misterio, running=urgencia/peligro, celebrating=logro/cierre, comparing=dos cosas enfrentadas)","sceneProp":"una de: ${props}, o none. Elige un objeto del tema: linterna/biohazard/paraguas para terror o Resident Evil, mando para videojuegos, lupa o interrogantes para misterios, átomo o probeta para ciencia, cerebro o engranajes para psicología y tecnología, trofeo o gráfico para logros, claqueta para cine, luna para espacio, libro para historia","keywords":"2-3 English words"}]}`, `TEMA: ${text}` + (userContext() ? '\n' + userContext() : ''), { temperature: 0.9 });
+          const arr = (r.scenes ?? r.escenas ?? r); if (!Array.isArray(arr) || !arr.length) throw new Error('La IA no devolvió escenas');
+          sc = arr.slice(0, 8).map((x: any, i: number) => ({ id: Math.random().toString(36).slice(2), text: String(x.narration ?? x.narracion ?? ''), title: String(x.title ?? x.titulo ?? ''), sub: String(x.sub ?? ''), cat: (i === 0 ? 'intro' : 'text') as CatId, art: ART_LABEL[x.art as keyof typeof ART_LABEL] ? String(x.art) : undefined, pose: isPose(x.characterPose) ? x.characterPose : undefined, prop: isProp(x.sceneProp) ? x.sceneProp : undefined, kw: x.keywords ? String(x.keywords) : undefined }));
+          cat = String(r.category ?? ''); tone = String(r.tone ?? '');
+        } catch (e: any) {
+          const ex = explainError(e, provName); const raw = String(e?.message ?? e);
+          logAdd('error', 'montage', `Analizar idea · ${provName} falló: ${raw}`, provName);
+          const detail = (e?.status ? `HTTP ${e.status} · ` : '') + raw;
+          setAiErr({ title: `${provName} no pudo analizar la idea`, detail, text }); setPh('script', { state: 'err', err: ex, engine: provName });
+          app.toast('❌ ' + detail.slice(0, 90)); throw new Error(detail);
+        }
       } else {
-        const a = analyzeLocal(text, undefined); sc = a.scenes; cat = a.category; tone = a.tone;
-        if (!hasLLM()) { app.toast('Sin API Key de IA: estructura local, revisa y edita las escenas'); logAdd('warn', 'montage', 'Sin API Key de IA (Gemini/OpenAI en modo Cloud): storyboard creado con el estructurador local multitema'); }
+        const a = analyzeLocal(text, undefined); sc = a.scenes; cat = a.category; tone = a.tone; eng = a.engine;
+        if (!prov) { app.toast('Sin clave de IA: uso el generador offline de curiosidades'); logAdd('warn', 'montage', 'No hay clave de Gemini/OpenAI guardada en Ajustes: storyboard creado con el generador offline (curiosidades por tema)'); }
+        else logAdd('info', 'montage', 'Generador offline elegido manualmente (hay clave de IA, pero esta vez no se usa)');
       }
       setScenes(sc); S.current.scenes = sc; setResult(null); markDone('concept'); setPhase('concept', { category: cat, analyzed: text, ...(tone ? { tone } : {}) }, false); setPhase('script', { topic: topicOf(text) }, false); markDone('script'); pipe.current = { ...pipe.current, blobs: {}, clips: null, durs: null, music: null };
       setPh('script', { state: 'ok', engine: eng, detail: `${sc.length} escenas` }); logAdd('ok', 'montage', `Storyboard listo: ${sc.length} escenas (${eng}) · categoría ${cat || 'general'}`, eng);
@@ -342,6 +352,7 @@ export default function Montage({ active }: { active: boolean }) {
     } catch (e: any) { app.toast('🎤 ' + String(e?.message ?? e).slice(0, 160)); logAdd('error', 'dictado', String(e?.message ?? e)); setListening(false); }
   };
   useEffect(() => () => { stopDict.current?.(); }, []);
+  const aiErrCard = aiErr && (<div role="alert" className="rounded-2xl p-3 border border-red-500/40 bg-red-500/10 space-y-2"><div className="text-sm font-bold text-red-300">❌ {aiErr.title}</div><div className="text-xs text-red-200 break-words">{aiErr.detail}</div><div className="grid grid-cols-2 gap-2"><Btn variant="soft" className="!min-h-[46px] text-xs" onClick={() => genScript(aiErr.text).then(() => setUi(1)).catch(() => {})} disabled={!!busy}><RefreshCw size={15} /> Reintentar</Btn><Btn variant="ghost" className="!min-h-[46px] text-xs" onClick={() => { alt.current.script = true; genScript(aiErr.text).then(() => setUi(1)).catch(() => {}).finally(() => { alt.current.script = false; }); }} disabled={!!busy}>Usar generador offline</Btn></div></div>);
   const analyzed = !!scenes.length; const ideaChanged = analyzed && P.concept.analyzed && P.concept.analyzed.trim() !== idea.trim();
 
   return (
@@ -361,7 +372,8 @@ export default function Montage({ active }: { active: boolean }) {
           {listening && <div className="flex items-center gap-2 text-sm font-bold text-red-300" role="status" aria-live="polite"><span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" /> Escuchando… habla ahora <span className="ml-auto text-[11px] font-normal text-zinc-400">toca el micro para parar</span></div>}
           {!dictationSupported() && <p className="text-[11px] text-zinc-500">El dictado por voz funciona en la app de Android.</p>}
           <Btn variant="soft" className="w-full min-h-[52px]" onClick={() => app.setSamplesOpen(true)}><Sparkles size={18} /> Elegir un ejemplo</Btn>
-          {noAI && <Note><b>Sin API Key de IA: se usará plantilla básica de guion.</b> {st.mode !== 'cloud' && (st.geminiKey || st.openaiKey) ? 'Tienes clave pero el Modo API Cloud está desactivado. ' : ''}El estructurador local propone una estructura según el tema; edita luego cada escena. Para un guion redactado por IA activa el Modo Cloud y añade tu clave de Gemini u OpenAI en Ajustes (⚙).</Note>}
+          {noAI ? <Note><b>Sin clave de IA:</b> «Analizar idea» usará el generador offline de curiosidades (videojuegos, cine, ciencia, espacio, psicología, historia). Para un guion redactado por IA con datos reales de tu tema, pega tu clave de Gemini u OpenAI en Ajustes (⚙) y pulsa «Probar conexión IA».</Note> : <Note tone="sky"><b>IA activa:</b> «Analizar idea» llamará a {llmProviderNow() === 'gemini' ? `Gemini (${st.geminiModel})` : `OpenAI (${st.openaiModel})`}{st.mode !== 'cloud' ? ' aunque estés en modo Local' : ''}.</Note>}
+          {aiErrCard}
           <Btn variant="hot" className="w-full min-h-[58px] text-base" onClick={() => genScript().then(() => setUi(1)).catch((e) => app.toast('❌ ' + String(e.message).slice(0, 80)))} disabled={!!busy || prog !== null || !idea.trim() || listening}>{busy === 'analizando' ? <Loader2 className="animate-spin" size={19} /> : <Wand2 size={19} />} {busy === 'analizando' ? 'Analizando…' : 'Analizar idea'}</Btn>
           <p className="text-[11px] text-zinc-500 text-center">Analizar solo propone un storyboard para que lo revises. No se genera ni se guarda ningún vídeo todavía.</p>
           {analyzed && <Btn variant="ghost" className="w-full" onClick={() => setUi(1)}>Ya tengo escenas · ir a revisarlas</Btn>}
@@ -381,6 +393,7 @@ export default function Montage({ active }: { active: boolean }) {
                 <div><Label>Tono</Label><input value={P.concept.tone} onChange={(e) => setPhase('concept', { tone: e.target.value })} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 outline-none text-sm" /></div>
               </div>
               <div className="text-xs text-zinc-400">{scenes.length} escenas · duración estimada ~{total.toFixed(0)} s</div>
+              {aiErrCard}
               {ideaChanged && <Note>Has cambiado la idea desde el análisis. Pulsa «Volver a analizar» para actualizar el storyboard (o ignora este aviso para mantenerlo).</Note>}
               <div className="grid grid-cols-2 gap-2"><Btn variant="soft" className="!min-h-[48px] text-xs" onClick={() => genScript().catch((e) => app.toast('❌ ' + String(e.message).slice(0, 80)))} disabled={!!busy}>{busy === 'analizando' ? <Loader2 className="animate-spin" size={16} /> : <RefreshCw size={15} />} Volver a analizar</Btn><Btn variant="ghost" className="!min-h-[48px] text-xs" onClick={() => { const a = analyzeLocal(idea, P.concept.category || 'general'); setScenes(a.scenes); S.current.scenes = a.scenes; setPhase('concept', { tone: a.tone, analyzed: idea }, false); app.toast('Estructura de «' + a.label + '» aplicada'); }} disabled={!!busy}>Usar estructura de esta categoría</Btn></div>
             </Card>
@@ -393,6 +406,9 @@ export default function Montage({ active }: { active: boolean }) {
                   <input value={sc.title} onChange={(e) => patch(i, { title: e.target.value })} placeholder="Titular en pantalla" className="w-full h-11 px-3 rounded-xl bg-ink-700 border border-white/10 outline-none focus:border-brand text-sm" aria-label="Titular en pantalla" />
                   <div className="rounded-xl bg-white/5 p-2 space-y-1.5"><div className="text-[10px] font-bold tracking-wider text-zinc-500 uppercase">Ilustración de la escena</div><div className="text-xs text-zinc-300">{ART_DESC[pickArt(`${sc.title} ${sc.text} ${sc.kw ?? ''}`, i, sc.art)]}</div>
                     <select value={sc.art ?? ''} onChange={(e) => patch(i, { art: e.target.value || undefined })} className="w-full h-11 px-3 rounded-xl bg-ink-700 border border-white/10 outline-none text-sm" aria-label="Cambiar ilustración"><option value="">Automática según el texto</option>{Object.entries(ART_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
+                  <div className="rounded-xl bg-white/5 p-2 space-y-1.5"><div className="text-[10px] font-bold tracking-wider text-zinc-500 uppercase">Personaje y objeto</div>
+                    <div className="grid grid-cols-2 gap-2"><select value={sc.pose ?? ''} onChange={(e) => patch(i, { pose: e.target.value || undefined })} className="h-11 px-2 rounded-xl bg-ink-700 border border-white/10 outline-none text-sm" aria-label="Pose del personaje"><option value="">Pose automática</option>{POSES.map((p) => <option key={p} value={p}>{POSE_LABEL[p]}</option>)}</select>
+                    <select value={sc.prop ?? ''} onChange={(e) => patch(i, { prop: e.target.value || undefined })} className="h-11 px-2 rounded-xl bg-ink-700 border border-white/10 outline-none text-sm" aria-label="Objeto de la escena"><option value="">Sin objeto</option>{PROPS.filter((x) => x !== 'none').map((p) => <option key={p} value={p}>{PROP_LABEL[p]}</option>)}</select></div></div>
                 </Card>
               ))}
               <Btn variant="ghost" className="w-full" onClick={() => setScenes((x) => [...x, { id: Math.random().toString(36).slice(2), cat: 'text', text: 'Nueva escena', title: 'Título', sub: '' }])}><Plus size={17} /> Añadir escena</Btn>

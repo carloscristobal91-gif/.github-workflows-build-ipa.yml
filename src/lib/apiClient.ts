@@ -1,14 +1,19 @@
 // Cliente BYOK: todas las llamadas salen directamente del navegador (fetch) con las claves del usuario.
-import { getSettings, premadeVoiceOr } from './settings';
+import { getSettings, premadeVoiceOr, llmProviderNow } from './settings';
 import { falRun, falOutUrl } from './providers';
 import { ApiError, httpKind, logAdd } from './log';
 
+/** Extrae el motivo real de un error de API (JSON de Gemini/OpenAI/ElevenLabs o texto plano). */
+export function apiReason(raw: string): string {
+  try { const o = JSON.parse(raw); const e = o?.error ?? o?.detail ?? o; const m = typeof e === 'string' ? e : e?.message ?? e?.msg ?? ''; const st = e?.status ?? e?.code ?? e?.type; if (m) return String(m).replace(/\s+/g, ' ').slice(0, 300) + (st && typeof st === 'string' ? ` [${st}]` : ''); } catch { /* texto plano */ }
+  return raw.replace(/\s+/g, ' ').slice(0, 240) || 'sin detalle';
+}
 async function j(res: Response) {
   if (!res.ok) {
     let t = '';
     try { t = await res.text(); } catch { /* ignore */ }
     const prov = /googleapis/.test(res.url) ? 'Gemini' : /openai/.test(res.url) ? 'OpenAI' : /elevenlabs/.test(res.url) ? 'ElevenLabs' : 'API';
-    throw new ApiError(httpKind(res.status), `${prov} HTTP ${res.status}: ${t.slice(0, 240)}`, res.status, prov);
+    throw new ApiError(httpKind(res.status), `${prov} HTTP ${res.status}: ${apiReason(t)}`, res.status, prov);
   }
   return res.json();
 }
@@ -20,39 +25,46 @@ const b64 = (blob: Blob) =>
     r.readAsDataURL(blob);
   });
 
-/** LLM → texto JSON. Gemini tiene prioridad si hay clave; si no, OpenAI. */
-export async function llmJSON(system: string, user: string): Promise<any> {
-  const s = getSettings();
-  let text = '';
-  if (s.geminiKey) {
-    const d = await j(
-      await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${s.geminiModel}:generateContent?key=${encodeURIComponent(s.geminiKey)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents: [{ role: 'user', parts: [{ text: user }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.8 },
-        }),
-      })
-    );
-    text = d.candidates?.[0]?.content?.parts?.map((p: any) => p.text).join('') ?? '';
-  } else if (s.openaiKey) {
-    const d = await j(
-      await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.openaiKey}` },
-        body: JSON.stringify({
-          model: s.openaiModel,
-          response_format: { type: 'json_object' },
-          messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-        }),
-      })
-    );
-    text = d.choices?.[0]?.message?.content ?? '';
-  } else throw new Error('Sin clave de LLM (Gemini/OpenAI)');
+const geminiUrl = (model: string, key: string) => `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+async function geminiCall(model: string, key: string, system: string, user: string, o: { temperature?: number; max?: number; json?: boolean } = {}): Promise<string> {
+  const gen: any = { temperature: o.temperature ?? 0.8, maxOutputTokens: o.max ?? 4096 }; if (o.json !== false) gen.responseMimeType = 'application/json';
+  if (/2\.5/.test(model)) gen.thinkingConfig = { thinkingBudget: 0 }; // respuestas rápidas, sin gastar tokens en «pensar»
+  let res: Response;
+  try { res = await fetch(geminiUrl(model, key), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}), contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: gen }) }); }
+  catch (e: any) { throw new ApiError('network', `Gemini: sin conexión (${e?.message ?? e})`, undefined, 'Gemini'); }
+  const d = await j(res);
+  const text = d.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? '').join('') ?? '';
+  if (!text) throw new ApiError('empty', `Gemini no devolvió texto (${d.promptFeedback?.blockReason ? 'bloqueado: ' + d.promptFeedback.blockReason : d.candidates?.[0]?.finishReason ?? 'sin motivo'})`, undefined, 'Gemini');
+  return text;
+}
+async function openaiCall(model: string, key: string, system: string, user: string, o: { temperature?: number; max?: number; json?: boolean } = {}): Promise<string> {
+  let res: Response;
+  try { res = await fetch('https://api.openai.com/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body: JSON.stringify({ model, temperature: o.temperature ?? 0.8, max_tokens: o.max ?? 4096, ...(o.json !== false ? { response_format: { type: 'json_object' } } : {}), messages: [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: user }] }) }); }
+  catch (e: any) { throw new ApiError('network', `OpenAI: sin conexión (${e?.message ?? e})`, undefined, 'OpenAI'); }
+  const d = await j(res); return d.choices?.[0]?.message?.content ?? '';
+}
+/** LLM → JSON. Usa SIEMPRE la clave guardada en Ajustes (limpia de espacios). Gemini 2.5 Flash por defecto; si el modelo no existe (404) reintenta con gemini-2.5-flash. */
+export async function llmJSON(system: string, user: string, o: { temperature?: number } = {}): Promise<any> {
+  const s = getSettings(); const prov = llmProviderNow(); let text = '';
+  if (prov === 'gemini') {
+    logAdd('info', 'ia', `Llamando a Gemini · ${s.geminiModel}…`, 'Gemini'); const t0 = performance.now();
+    try { text = await geminiCall(s.geminiModel, s.geminiKey, system, user, o); }
+    catch (e: any) { if (e?.status === 404 && s.geminiModel !== 'gemini-2.5-flash') { logAdd('warn', 'ia', `Modelo ${s.geminiModel} no existe (404): reintento con gemini-2.5-flash`, 'Gemini'); text = await geminiCall('gemini-2.5-flash', s.geminiKey, system, user, o); } else { logAdd('error', 'ia', e?.message ?? String(e), 'Gemini'); throw e; } }
+    logAdd('ok', 'ia', `Gemini respondió en ${((performance.now() - t0) / 1000).toFixed(1)} s`, 'Gemini');
+  } else if (prov === 'openai') {
+    logAdd('info', 'ia', `Llamando a OpenAI · ${s.openaiModel}…`, 'OpenAI'); const t0 = performance.now();
+    try { text = await openaiCall(s.openaiModel, s.openaiKey, system, user, o); } catch (e: any) { logAdd('error', 'ia', e?.message ?? String(e), 'OpenAI'); throw e; }
+    logAdd('ok', 'ia', `OpenAI respondió en ${((performance.now() - t0) / 1000).toFixed(1)} s`, 'OpenAI');
+  } else throw new ApiError('nokey', 'Sin clave de LLM (Gemini/OpenAI) en Ajustes', undefined, 'IA');
   const m = text.match(/[\[{][\s\S]*[\]}]/);
-  return JSON.parse(m ? m[0] : text);
+  try { return JSON.parse(m ? m[0] : text); } catch { throw new ApiError('badinput', `La IA devolvió un JSON inválido: ${text.slice(0, 120)}`, undefined, prov === 'gemini' ? 'Gemini' : 'OpenAI'); }
+}
+/** Prueba de conexión ligera con un proveedor concreto. Devuelve el modelo y el tiempo; lanza el error HTTP exacto si falla. */
+export async function pingLLM(provider: 'gemini' | 'openai'): Promise<{ model: string; ms: number; reply: string }> {
+  const s = getSettings(); const t0 = performance.now();
+  if (provider === 'gemini') { if (!s.geminiKey) throw new ApiError('nokey', 'No hay clave de Gemini guardada', undefined, 'Gemini'); const r = await geminiCall(s.geminiModel, s.geminiKey, '', 'Responde solo con la palabra OK', { json: false, max: 16, temperature: 0 }); return { model: s.geminiModel, ms: performance.now() - t0, reply: r.trim().slice(0, 40) }; }
+  if (!s.openaiKey) throw new ApiError('nokey', 'No hay clave de OpenAI guardada', undefined, 'OpenAI');
+  const r = await openaiCall(s.openaiModel, s.openaiKey, '', 'Responde solo con la palabra OK', { json: false, max: 8, temperature: 0 }); return { model: s.openaiModel, ms: performance.now() - t0, reply: r.trim().slice(0, 40) };
 }
 
 export interface Seg { start: number; end: number; text: string }

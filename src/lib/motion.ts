@@ -1,6 +1,7 @@
 // Motor local de motion graphics vectoriales (Canvas 2D): fondos animados multicapa, ilustraciones por palabra clave
 // con trazos animados (lineDashOffset), tipografía cinética, transiciones con inercia. Sin dependencias ni descargas.
 import type { Palette } from './blocks';
+import { BUBBLE, drawCharacter, drawProp, bubble, isPose, isProp, type Pose, type Prop } from './characters';
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const rgba = (hex: string, a: number) => { const n = parseInt(hex.replace('#', '').padEnd(6, '0').slice(0, 6), 16); return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`; };
@@ -295,16 +296,31 @@ function pill(g: CanvasRenderingContext2D, t: number, text: string, cx: number, 
 }
 
 // ------------------------------------------------------------------ Escena completa
-export interface MotionScene { title: string; sub?: string; text?: string; kw?: string; art?: string }
+export interface MotionScene { title: string; sub?: string; text?: string; kw?: string; art?: string; pose?: string; prop?: string }
 export interface MotionOpts { pal: Palette; idx: number; total: number }
 /** Dibuja un fotograma de la escena en el instante t (segundos desde el inicio de la escena). */
 export function drawMotionScene(g: CanvasRenderingContext2D, w: number, h: number, t: number, d: number, s: MotionScene, o: MotionOpts) {
   const u = Math.min(w, h) / 1080, portrait = h >= w * 0.95, a = pickArt(`${s.title} ${s.text ?? ''} ${s.kw ?? ''}`, o.idx, s.art);
   g.save(); const zoom = 1 + 0.05 * clamp(t / Math.max(d, 1)); g.translate(w / 2, h / 2); g.scale(zoom, zoom); g.translate(-w / 2, -h / 2); // Ken Burns suave
   background(g, w, h, t, o.pal, o.idx * 2.1);
-  const side = portrait ? Math.min(w * 0.88, h * 0.4) : Math.min(h * 0.72, w * 0.4), sc = side / 200;
-  const ax = portrait ? w / 2 : w * 0.74, ay = portrait ? h * 0.5 : h * 0.5;
-  g.save(); g.translate(ax - side / 2, ay - side / 2); g.scale(sc, sc); g.lineCap = 'round'; art(g, a, t, o.pal); g.restore();
+  const defPose: Pose[] = ['pointing', 'shocked', 'thinking', 'running', 'celebrating'];
+  const pose: Pose = isPose(s.pose) ? s.pose : o.idx === o.total - 1 && o.total > 1 ? 'celebrating' : defPose[o.idx % defPose.length];
+  const prop: Prop = isProp(s.prop) ? s.prop : 'none';
+  const speak = s.text && t > 0.35 && t < d - 0.25 ? 1 : 0;
+  const side = portrait ? Math.min(w * 0.42, h * 0.23) : Math.min(h * 0.4, w * 0.2), sc = side / 200;
+  const ax = portrait ? w * 0.75 : w * 0.9 - side / 2, ay = portrait ? h * 0.44 : h * 0.3;
+  if (pose !== 'comparing') { g.save(); g.globalAlpha = 0.95; g.translate(ax - side / 2, ay - side / 2); g.scale(sc, sc); g.lineCap = 'round'; art(g, a, t, o.pal); g.restore(); }
+  // personajes (monigotes)
+  const CH = portrait ? Math.min(h * 0.41, w * 0.62) : h * 0.64, feet = portrait ? h * 0.7 : h * 0.9;
+  if (pose === 'comparing') {
+    const CH2 = portrait ? Math.min(h * 0.33, w * 0.5) : h * 0.6, fy = portrait ? h * 0.7 : h * 0.9, x1 = portrait ? w * 0.27 : w * 0.56, x2 = portrait ? w * 0.73 : w * 0.86;
+    drawCharacter(g, x1, fy, CH2, t, 'comparing', { pal: o.pal, speak: speak && Math.sin(t * 1.3) > 0 ? 1 : 0, prop: 'none' });
+    drawCharacter(g, x2, fy, CH2, t, 'comparing', { pal: o.pal, speak: speak && Math.sin(t * 1.3) <= 0 ? 1 : 0, prop: 'none', mirror: true, delay: 0.25, alt: true });
+    if (prop !== 'none') drawProp(g, prop, (x1 + x2) / 2, fy - CH2 * 0.55 + Math.sin(t * 2) * CH2 * 0.02, CH2 * 0.45, t, o.pal, false);
+    bubble(g, (x1 + x2) / 2 - CH2 * 0.12, fy - CH2 * 1.0, CH2 * 1.15, t, BUBBLE.comparing, o.pal, false, 1);
+  } else {
+    drawCharacter(g, portrait ? w * 0.3 : w * 0.66, feet, CH, t, pose, { pal: o.pal, speak, prop, bubble: BUBBLE[pose], thought: pose === 'thinking' });
+  }
   const fs = (portrait ? 84 : 72) * u * (s.title.length > 34 ? 0.82 : 1);
   if (portrait) { const hh = headline(g, t, s.title, w / 2, w * 0.86, h * 0.11 + fs * 0.5, fs, o.pal, 'center'); pill(g, t, s.sub ?? '', w / 2, h * 0.11 + fs * 0.5 + hh + fs * 0.45, 34 * u, 0.6, w * 0.8); }
   else { const hh = headline(g, t, s.title, w * 0.07, w * 0.46, h * 0.5 - fs * 0.6, fs, o.pal, 'left'); g.save(); g.textAlign = 'left'; pill(g, t, s.sub ?? '', w * 0.07 + Math.min(w * 0.2, 260 * u), h * 0.5 - fs * 0.6 + hh + fs * 0.5, 30 * u, 0.6, w * 0.42); g.restore(); }

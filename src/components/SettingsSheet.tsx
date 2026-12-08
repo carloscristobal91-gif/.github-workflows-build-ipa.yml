@@ -4,27 +4,37 @@ import { BottomSheet, Btn, Card, Label, Pill } from './ui';
 import { FAL_VIDEO_PRESETS, REP_VIDEO_PRESETS } from '../lib/providers';
 import { GRADES } from '../lib/compose';
 import { useApp } from '../store';
-import { ELEVEN_DEFAULT, ELEVEN_PREMADE, premadeVoiceOr, setSettings, useSettings } from '../lib/settings';
-import { llmJSON } from '../lib/apiClient';
+import { cleanKey, ELEVEN_DEFAULT, ELEVEN_PREMADE, premadeVoiceOr, setSettings, useSettings } from '../lib/settings';
+import { pingLLM } from '../lib/apiClient';
 
 function KeyField({ label, k, hint, placeholder }: { label: string; k: 'geminiKey' | 'openaiKey' | 'falKey' | 'elevenKey' | 'replicateKey' | 'pexelsKey' | 'pixabayKey'; hint: string; placeholder: string }) {
   const s = useSettings(); const [show, setShow] = useState(false);
+  const llm = k === 'geminiKey' ? 'gemini' : k === 'openaiKey' ? 'openai' : null;
+  const [busy, setBusy] = useState(false); const [res, setRes] = useState<{ ok: boolean; text: string } | null>(null);
+  const probe = async () => {
+    if (!llm) return; setBusy(true); setRes(null);
+    try { const r = await pingLLM(llm); setRes({ ok: true, text: `✅ Conexión correcta · ${r.model} respondió «${r.reply}» en ${(r.ms / 1000).toFixed(1)} s` }); }
+    catch (e: any) { setRes({ ok: false, text: '❌ ' + String(e?.message ?? e) }); }
+    setBusy(false);
+  };
   return (
     <div>
       <Label right={s[k] ? <span className="text-[11px] text-emerald-400 font-bold">● guardada</span> : undefined}>{label}</Label>
       <div className="flex gap-2">
-        <input value={s[k]} onChange={(e) => setSettings({ [k]: e.target.value.trim() })} type={show ? 'text' : 'password'} placeholder={placeholder} autoCapitalize="off" autoCorrect="off" spellCheck={false}
+        <input value={s[k]} onChange={(e) => { setRes(null); setSettings({ [k]: cleanKey(e.target.value) }); }} type={show ? 'text' : 'password'} placeholder={placeholder} autoCapitalize="off" autoCorrect="off" spellCheck={false}
           className="flex-1 min-w-0 h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 outline-none focus:border-brand text-sm" />
         <button onClick={() => setShow(!show)} className="w-12 h-12 rounded-2xl bg-ink-700 grid place-items-center text-zinc-300">{show ? <EyeOff size={18} /> : <Eye size={18} />}</button>
       </div>
+      {s[k] && <p className="text-[11px] text-zinc-500 mt-1">Guardada: {s[k].length} caracteres · termina en …{s[k].slice(-4)}</p>}
+      {llm && <button onClick={probe} disabled={busy || !s[k]} className="mt-2 w-full min-h-[48px] rounded-2xl bg-ink-700 border border-white/10 text-sm font-semibold text-zinc-100 disabled:opacity-40 flex items-center justify-center gap-2"><KeyRound size={16} />{busy ? 'Probando…' : 'Probar conexión IA'}</button>}
+      {res && <p role="status" className={`mt-2 text-xs leading-relaxed rounded-xl px-3 py-2 break-words ${res.ok ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300'}`}>{res.text}</p>}
       <p className="text-[11px] text-zinc-500 mt-1">{hint}</p>
     </div>
   );
 }
 export default function SettingsSheet() {
   const { settingsOpen, setSettingsOpen, toast } = useApp();
-  const s = useSettings(); const [testing, setTesting] = useState(false);
-  const test = async () => { setTesting(true); try { const r = await llmJSON('Responde SOLO con JSON {"ok":true,"msg":"hola"}', 'ping'); toast('✅ LLM responde: ' + (r.msg ?? 'ok')); } catch (e: any) { toast('❌ ' + String(e.message).slice(0, 110)); } setTesting(false); };
+  const s = useSettings();
   return (
     <BottomSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} title="Ajustes · BYOK" tall>
       <div className="space-y-5 pb-6">
@@ -65,7 +75,7 @@ export default function SettingsSheet() {
           <div><Label>Modelo OpenAI</Label><input value={s.openaiModel} onChange={(e) => setSettings({ openaiModel: e.target.value.trim() })} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 text-sm outline-none" /></div>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <Btn variant="soft" onClick={test} disabled={testing || (!s.geminiKey && !s.openaiKey)}><KeyRound size={17} />{testing ? 'Probando…' : 'Probar LLM'}</Btn>
+          <div className="col-span-2 -mb-1"><Label>IA para «Analizar idea»</Label><div className="flex gap-2">{(['auto', 'gemini', 'openai'] as const).map((p) => <Pill key={p} on={s.llmProvider === p} onClick={() => setSettings({ llmProvider: p })}>{p === 'auto' ? 'Auto' : p === 'gemini' ? 'Gemini' : 'OpenAI'}</Pill>)}</div><p className="text-[11px] text-zinc-500 mt-1">Si hay clave, «Analizar idea» llama siempre a la API (también en modo Local).</p></div>
           <Btn variant="danger" onClick={() => { setSettings({ geminiKey: '', openaiKey: '', falKey: '', elevenKey: '', replicateKey: '', pexelsKey: '', pixabayKey: '' }); toast('Claves borradas'); }}><Trash2 size={17} />Borrar claves</Btn>
         </div>
         <p className="text-[11px] text-zinc-500">Nota: Replicate no permite CORS desde navegadores web; en la app Android funciona con el cliente HTTP nativo. Los errores de cada proveedor aparecen traducidos en el «Registro técnico» de cada herramienta.</p>
