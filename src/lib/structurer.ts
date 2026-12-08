@@ -3,10 +3,10 @@ import type { MScene } from './project';
 import type { ArtId } from './motion';
 import { pickArt } from './motion';
 import { TRIVIA } from './trivia';
-import type { Pose, Prop } from './characters';
+import { styleFor, type Pose, type Prop } from './characters';
 
 /** Pose y objeto por defecto por tema, para los patrones genéricos. */
-const POSES: Pose[] = ['pointing', 'shocked', 'thinking', 'running', 'celebrating'];
+const POSES: Pose[] = ['explaining', 'surprised', 'intrigued', 'investigating', 'dialogue'];
 const PROP_BY_ART: Record<string, Prop> = { flask: 'beaker', atom: 'atom', neural: 'brain', nodes: 'gears', code: 'gears', book: 'book', film: 'film', orbit: 'moon', moonfade: 'moon', dream: 'moon', bars: 'chart', line: 'chart', coffee: 'coffee', espresso: 'coffee', latte: 'coffee', cafe: 'coffee', bulb: 'question', scale: 'question', star: 'trophy', coin: 'chart', dumbbell: 'trophy' };
 
 export interface Analysis { category: string; label: string; tone: string; scenes: MScene[]; engine: string }
@@ -42,14 +42,14 @@ const shortTitle = (t: string) => { const w = t.split(/\s+/).slice(0, 5).join(' 
 export function analyzeLocal(idea: string, forced?: string): Analysis {
   const tp = forced ? TRIVIA.find((p) => p.id === forced) : TRIVIA.find((p) => p.re.test(idea));
   if (tp) {
-    const scenes: MScene[] = tp.scenes.map(([art, pose, prop, text, title, sub]) => ({ id: uid(), cat: 'text', art, pose, prop, text, title, sub, kw: pickArt(text + title, 0, art) }));
+    const scenes: MScene[] = tp.scenes.map(([art, pose, prop, text, title, sub]) => ({ id: uid(), cat: 'text', art, pose, prop, cstyle: tp.style, text, title, sub, kw: pickArt(text + title, 0, art) }));
     scenes[0].cat = 'intro';
     return { category: tp.id, label: tp.label, tone: tp.tone, scenes, engine: 'Curiosidades offline' };
   }
   const c = (forced && CATS.find((x) => x.id === forced)) || CATS.find((x) => x.re.test(idea)) || CATS[CATS.length - 1];
   const t = topicFrom(idea), s = shortTitle(t);
   const scenes: MScene[] = c.mk(t, s).map(([art, text, title, sub]) => ({ id: uid(), cat: 'text', art, text, title, sub, kw: pickArt(text + title, 0, art) }));
-  scenes.forEach((x, i) => { x.pose = i === scenes.length - 1 ? 'celebrating' : POSES[i % POSES.length]; x.prop = PROP_BY_ART[x.art ?? ''] ?? 'none'; });
+  scenes.forEach((x, i) => { x.pose = i === scenes.length - 1 ? 'dialogue' : POSES[i % POSES.length]; x.cstyle = styleFor(idea + ' ' + c.id); x.prop = PROP_BY_ART[x.art ?? ''] ?? 'none'; });
   scenes[0].cat = 'intro';
   return { category: c.id, label: c.label, tone: c.tone, scenes, engine: 'Estructurador local' };
 }

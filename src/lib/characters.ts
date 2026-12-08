@@ -1,107 +1,160 @@
-// Monigotes expresivos en Canvas 2D (estilo minimalista): rig articulado con muelle, poses, accesorios por tema y bocadillos.
+// Personajes editoriales vectoriales (semirrealistas) en Canvas 2D: proporciones humanas, ropa por capas, pelo, sombreado, parpadeo,
+// respiración, labios sincronizados y gestos con muelle. Poses, vestuario y objetos dependen del tema.
 import type { Palette } from './blocks';
 
-export type Pose = 'pointing' | 'shocked' | 'thinking' | 'running' | 'celebrating' | 'comparing';
+export type Pose = 'explaining' | 'intrigued' | 'surprised' | 'investigating' | 'action' | 'dialogue';
+export type CharStyle = 'tactical' | 'labcoat' | 'hoodie' | 'casual' | 'trench';
 export type Prop = 'flashlight' | 'biohazard' | 'umbrella' | 'controller' | 'magnifier' | 'question' | 'atom' | 'beaker' | 'brain' | 'gears' | 'trophy' | 'chart' | 'film' | 'moon' | 'book' | 'coffee' | 'none';
-export const POSES: Pose[] = ['pointing', 'shocked', 'thinking', 'running', 'celebrating', 'comparing'];
+export const POSES: Pose[] = ['explaining', 'intrigued', 'surprised', 'investigating', 'action', 'dialogue'];
+export const STYLES: CharStyle[] = ['tactical', 'labcoat', 'hoodie', 'casual', 'trench'];
 export const PROPS: Prop[] = ['none', 'flashlight', 'biohazard', 'umbrella', 'controller', 'magnifier', 'question', 'atom', 'beaker', 'brain', 'gears', 'trophy', 'chart', 'film', 'moon', 'book', 'coffee'];
-export const POSE_LABEL: Record<Pose, string> = { pointing: 'Señalando', shocked: 'Sorprendido', thinking: 'Pensando', running: 'Corriendo', celebrating: 'Celebrando', comparing: 'Comparando (2)' };
-export const PROP_LABEL: Record<Prop, string> = { none: 'Sin objeto', flashlight: 'Linterna', biohazard: 'Biohazard', umbrella: 'Paraguas', controller: 'Mando retro', magnifier: 'Lupa', question: 'Interrogantes', atom: 'Átomo', beaker: 'Probeta', brain: 'Cerebro', gears: 'Engranajes', trophy: 'Trofeo', chart: 'Gráfico', film: 'Claqueta', moon: 'Luna', book: 'Libro', coffee: 'Café' };
+export const POSE_LABEL: Record<Pose, string> = { explaining: 'Explicando', intrigued: 'Intrigado', surprised: 'Sorprendido', investigating: 'Investigando', action: 'Acción', dialogue: 'Diálogo (2)' };
+export const STYLE_LABEL: Record<CharStyle, string> = { tactical: 'Chaleco táctico', labcoat: 'Bata de laboratorio', hoodie: 'Sudadera creador', casual: 'Camiseta casual', trench: 'Gabardina detective' };
+export const PROP_LABEL: Record<Prop, string> = { none: 'Sin objeto', flashlight: 'Linterna', biohazard: 'Biohazard', umbrella: 'Paraguas', controller: 'Mando retro', magnifier: 'Lupa', question: 'Interrogantes', atom: 'Átomo', brain: 'Cerebro', beaker: 'Matraz brillante', gears: 'Engranajes', trophy: 'Trofeo', chart: 'Gráfico', film: 'Claqueta', moon: 'Luna', book: 'Libro', coffee: 'Café' };
 export const isPose = (x: unknown): x is Pose => POSES.includes(x as Pose);
+export const isStyle = (x: unknown): x is CharStyle => STYLES.includes(x as CharStyle);
 export const isProp = (x: unknown): x is Prop => PROPS.includes(x as Prop);
 const HELD = new Set<Prop>(['flashlight', 'magnifier', 'beaker', 'trophy', 'controller', 'book', 'coffee']);
-export const BUBBLE: Record<Pose, string> = { pointing: '¡Mira!', shocked: '¡¿QUÉ?!', thinking: '¿Y por qué?', running: '¡Corre!', celebrating: '¡Eureka!', comparing: 'VS' };
+export const BUBBLE: Record<Pose, string> = { explaining: '¿Sabías que…?', intrigued: 'Mmm… ¿y si…?', surprised: '¡¿QUÉ?!', investigating: '¿Qué es esto?', action: '¡Cuidado!', dialogue: '¿Lo sabías?' };
+/** Vestuario por defecto según el tema detectado. */
+export function styleFor(text: string): CharStyle {
+  if (/resident|biohazard|zombi|terror|miedo|umbrella|survival|soldado|guerra|militar|t[aá]ctic/i.test(text)) return 'tactical';
+  if (/ciencia|cient[ií]fic|qu[ií]mic|f[ií]sica|laborator|biolog|[aá]tomo|experiment|pulpo|animal|espacio|astronom|planeta|universo/i.test(text)) return 'labcoat';
+  if (/tecnolog|\bia\b|inteligencia|c[oó]digo|app\b|productiv|h[aá]bito|negocio|marketing|redes|creador|programa|datos|videojuego|gaming|consola/i.test(text)) return 'hoodie';
+  if (/misterio|detective|crimen|historia|antigu|leyenda|cine|pel[ií]cula|enigma/i.test(text)) return 'trench';
+  return 'casual';
+}
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const spring = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.exp(-6.2 * t) * Math.cos(9.5 * t));
 const L = (a: number, b: number, k: number) => a + (b - a) * k;
+const shade = (hex: string, f: number) => { const n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, gg = (n >> 8) & 255, b = n & 255, m = (v: number) => Math.round(clamp(f < 0 ? v * (1 + f) : v + (255 - v) * f, 0, 255)); return `rgb(${m(r)},${m(gg)},${m(b)})`; };
 
-/** Ángulos en radianes medidos desde "colgando hacia abajo". [hombro, codo] / [cadera, rodilla]. Lado derecho (s=+1) = hacia donde mira. */
-interface Rig { ra: [number, number]; la: [number, number]; rl: [number, number]; ll: [number, number]; lean: number; tilt: number; brow: number; mouth: 'smile' | 'o' | 'flat' | 'grin'; eyes: number }
+/** Ángulos (rad) desde "colgando hacia abajo": [hombro, codo] / [cadera, rodilla]. Derecha = hacia donde mira. */
+interface Rig { ra: [number, number]; la: [number, number]; rl: [number, number]; ll: [number, number]; lean: number; tilt: number; look: number; brow: number; browL: number; eyes: number; mouth: 'smile' | 'o' | 'flat' | 'smirk' | 'grin' }
 const RIG: Record<Pose, Rig> = {
-  pointing: { ra: [1.5, 0.0], la: [-0.3, -0.25], rl: [0.14, 0.0], ll: [-0.14, 0.0], lean: 0.05, tilt: 0.05, brow: 0.25, mouth: 'smile', eyes: 1 },
-  shocked: { ra: [2.5, 0.4], la: [-2.5, -0.4], rl: [0.3, 0.1], ll: [-0.3, -0.1], lean: -0.12, tilt: -0.1, brow: 1, mouth: 'o', eyes: 1.45 },
-  thinking: { ra: [0.5, 2.5], la: [-0.55, -0.9], rl: [0.1, 0.0], ll: [-0.12, 0.0], lean: 0.02, tilt: 0.16, brow: -0.35, mouth: 'flat', eyes: 0.9 },
-  running: { ra: [0.9, 1.6], la: [-0.9, -1.6], rl: [0.9, -0.9], ll: [-0.9, 0.0], lean: 0.2, tilt: 0.04, brow: 0.2, mouth: 'o', eyes: 1.1 },
-  celebrating: { ra: [2.8, 0.2], la: [-2.8, -0.2], rl: [0.2, 0.0], ll: [-0.2, 0.0], lean: 0, tilt: 0, brow: 0.6, mouth: 'grin', eyes: 1.1 },
-  comparing: { ra: [1.25, -0.5], la: [-0.4, -0.2], rl: [0.14, 0.0], ll: [-0.14, 0.0], lean: 0.03, tilt: 0.08, brow: 0.1, mouth: 'smile', eyes: 1 },
+  explaining: { ra: [1.45, -0.15], la: [-0.28, -0.3], rl: [0.12, 0], ll: [-0.1, 0], lean: 0.03, tilt: 0.05, look: 0.4, brow: 0.3, browL: 0.3, eyes: 1, mouth: 'smile' },
+  intrigued: { ra: [0.5, 2.55], la: [-0.3, 1.9], rl: [0.1, 0], ll: [-0.12, 0], lean: 0.0, tilt: 0.14, look: 0.5, brow: 0.1, browL: 0.95, eyes: 0.95, mouth: 'smirk' },
+  surprised: { ra: [2.45, 0.35], la: [-2.45, -0.35], rl: [0.26, 0.05], ll: [-0.26, -0.05], lean: -0.1, tilt: -0.08, look: 0, brow: 1, browL: 1, eyes: 1.4, mouth: 'o' },
+  investigating: { ra: [1.85, -0.25], la: [0.5, -1.2], rl: [0.2, 0], ll: [-0.14, 0], lean: 0.12, tilt: 0.1, look: 0.7, brow: -0.15, browL: 0.15, eyes: 0.85, mouth: 'flat' },
+  action: { ra: [1.95, 0.1], la: [-1.0, -0.7], rl: [0.55, -0.55], ll: [-0.45, 0.25], lean: 0.24, tilt: 0.05, look: 0.5, brow: -0.25, browL: -0.25, eyes: 1.05, mouth: 'grin' },
+  dialogue: { ra: [1.0, -0.8], la: [-0.3, -0.3], rl: [0.12, 0], ll: [-0.1, 0], lean: 0.02, tilt: 0.06, look: 0.5, brow: 0.35, browL: 0.35, eyes: 1, mouth: 'smile' },
 };
+const SKIN = ['#f1c7a3', '#d9a27a', '#a96f48', '#7b4c31'];
+const HAIR = ['#2b2118', '#5a3a22', '#b5651d', '#1b1b22', '#8a8a92'];
 
-export interface CharOpts { pal: Palette; speak: number; prop: Prop; mirror?: boolean; delay?: number; tone?: string; bubble?: string | null; thought?: boolean; alt?: boolean }
+export interface CharOpts { pal: Palette; speak: number; prop: Prop; style?: CharStyle; variant?: number; mirror?: boolean; delay?: number; bubble?: string | null; thought?: boolean; alt?: boolean }
 
 /** Dibuja un personaje con los pies en (cx, feetY) y altura total H. t = segundos desde el inicio de la escena. */
 export function drawCharacter(g: CanvasRenderingContext2D, cx: number, feetY: number, H: number, t: number, pose: Pose, o: CharOpts) {
   const tt = t - (o.delay ?? 0); if (tt < 0) return;
-  const sx = o.mirror ? -1 : 1, rig = RIG[pose];
-  const k = spring(clamp(tt / 0.9)); // entrada con muelle: del reposo a la pose
-  const rest: Rig = { ra: [0.1, 0.1], la: [-0.1, -0.1], rl: [0.08, 0], ll: [-0.08, 0], lean: 0, tilt: 0, brow: 0, mouth: 'smile', eyes: 1 };
+  const sx = o.mirror ? -1 : 1, rig = RIG[pose], style = o.style ?? 'casual', v = o.variant ?? 0;
+  const k = spring(clamp(tt / 0.9));
+  const rest: Rig = { ...rig, ra: [0.12, 0.1], la: [-0.12, -0.1], rl: [0.07, 0], ll: [-0.07, 0], lean: 0, tilt: 0, brow: 0, browL: 0, eyes: 1, mouth: 'smile' };
   const m = (a: [number, number], b: [number, number]): [number, number] => [L(a[0], b[0], k), L(a[1], b[1], k)];
-  let ra = m(rest.ra, rig.ra), la = m(rest.la, rig.la), rl = m(rest.rl, rig.rl), ll = m(rest.ll, rig.ll);
-  const lean = L(0, rig.lean, k), tilt = L(0, rig.tilt, k);
-  // movimiento continuo por pose
-  const w = tt * (pose === 'running' ? 10 : 3); let bob = Math.sin(tt * 2.4) * 0.006, jump = 0, shake = 0;
-  if (pose === 'running') { const s1 = Math.sin(w), s2 = Math.sin(w + Math.PI); rl = [0.95 * s1, -Math.max(0, -s1) * 1.4 - 0.2]; ll = [0.95 * s2, -Math.max(0, -s2) * 1.4 - 0.2]; ra = [0.9 * s2 + 0.3, 1.5]; la = [0.9 * s1 - 0.3, 1.5]; la = [-la[0], -la[1]]; bob = -Math.abs(Math.sin(w)) * 0.035; }
-  else if (pose === 'celebrating') { jump = Math.abs(Math.sin(tt * 5)) * 0.07; ra = [2.7 + Math.sin(tt * 9) * 0.3, 0.25]; la = [-2.7 - Math.sin(tt * 9 + 1) * 0.3, -0.25]; }
-  else if (pose === 'shocked') { shake = Math.sin(tt * 38) * 0.004 * (tt < 1.4 ? 1 : 0.25); }
-  else if (pose === 'pointing') { ra = [1.5 + Math.sin(tt * 4) * 0.06, 0]; }
-  else if (pose === 'thinking') { ra = [0.5, 2.5 + Math.sin(tt * 2) * 0.08]; }
-  else if (pose === 'comparing') { const a = Math.sin(tt * 2.2) * 0.12; ra = [1.25 + a, -0.5]; la = [-0.4 - a, -0.2]; }
-  if (o.alt && pose === 'comparing') { ra = [1.05 - Math.sin(tt * 2.2) * 0.12, -0.2]; }
+  let ra = m(rest.ra, rig.ra), la = m(rest.la, rig.la); const rl = m(rest.rl, rig.rl), ll = m(rest.ll, rig.ll);
+  let lean = L(0, rig.lean, k), tilt = L(0, rig.tilt, k) + Math.sin(tt * 1.3) * 0.015;
+  const beat = o.speak > 0 ? Math.sin(tt * 3.4) * 0.5 + Math.sin(tt * 5.3 + 1) * 0.35 : Math.sin(tt * 1.4) * 0.2; // gestos al ritmo de la locución
+  const breathe = Math.sin(tt * 2.1) * 0.5 + 0.5; let shake = 0, bounce = 0;
+  if (pose === 'explaining') { ra = [1.45 + beat * 0.16, -0.15 + beat * 0.25]; la = [-0.28 - beat * 0.05, -0.3]; }
+  else if (pose === 'intrigued') { ra = [0.5, 2.55 + beat * 0.05]; }
+  else if (pose === 'surprised') { shake = Math.sin(tt * 34) * 0.0035 * (tt < 1.4 ? 1 : 0.2); ra = [2.45 + Math.sin(tt * 6) * 0.08, 0.35]; la = [-2.45 - Math.sin(tt * 6 + 1) * 0.08, -0.35]; }
+  else if (pose === 'investigating') { ra = [1.85 + Math.sin(tt * 1.6) * 0.07, -0.25]; lean += Math.sin(tt * 1.6) * 0.02; }
+  else if (pose === 'action') { bounce = Math.abs(Math.sin(tt * 4)) * 0.012; ra = [1.95 + beat * 0.1, 0.1]; lean += beat * 0.02; }
+  else if (pose === 'dialogue') { ra = [1.0 + beat * 0.35, -0.8 + beat * 0.3]; if (o.alt) la = [-0.4 - beat * 0.3, -0.3]; }
 
-  const lw = Math.max(2.5, H * 0.036), ink = o.pal.txt, fill = 'rgba(255,255,255,0.1)';
+  const skin = SKIN[v % SKIN.length], hairC = HAIR[(v * 2 + 1) % HAIR.length], ink = '#1a1722';
+  const C = { tactical: { top: '#33403d', under: '#d8d6cc', bot: '#3a3f4a', shoe: '#1c1c21' }, labcoat: { top: '#f3f5fa', under: '#4f93e0', bot: '#2e3447', shoe: '#23232b' }, hoodie: { top: '#6a5cf0', under: '#6a5cf0', bot: '#34507a', shoe: '#eeeeee' }, casual: { top: '#f0824f', under: '#f0824f', bot: '#3b4f73', shoe: '#2a2a33' }, trench: { top: '#b18a58', under: '#e9e2d3', bot: '#3a3a40', shoe: '#2a2018' } }[style];
+  const U = H, hipY = -0.45 * U, shY = -0.745 * U, hw = 0.1 * U, ww = 0.082 * U;
   g.save(); g.translate(cx + shake * H, feetY); g.scale(sx, 1); g.lineCap = 'round'; g.lineJoin = 'round';
-  // sombra de suelo
-  g.save(); g.fillStyle = 'rgba(0,0,0,0.28)'; g.beginPath(); g.ellipse(0, 0, H * (0.2 - jump * 0.6), H * 0.03, 0, 0, Math.PI * 2); g.fill(); g.restore();
-  g.translate(0, -(jump + bob) * H);
-  const U = H, hipY = -0.43 * U, neckY = hipY - 0.27 * U, shY = neckY + 0.03 * U;
-  // desplazamiento de inclinación del torso
-  const lx = Math.sin(lean) * 0.27 * U, neckX = lx;
-  const limb = (x0: number, y0: number, a: number, e: number, l1: number, l2: number, col: string, wd: number) => {
+  g.fillStyle = 'rgba(0,0,0,0.3)'; g.beginPath(); g.ellipse(0, 0, H * 0.2, H * 0.03, 0, 0, Math.PI * 2); g.fill();
+  g.translate(0, -bounce * H);
+  const limb = (x0: number, y0: number, a: number, e: number, l1: number, l2: number, c1: string, c2: string, w1: number, w2: number, hand?: string) => {
     const x1 = x0 + Math.sin(a) * l1 * U, y1 = y0 + Math.cos(a) * l1 * U, x2 = x1 + Math.sin(a + e) * l2 * U, y2 = y1 + Math.cos(a + e) * l2 * U;
-    g.strokeStyle = col; g.lineWidth = wd; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.lineTo(x2, y2); g.stroke(); return [x2, y2] as const;
+    g.lineWidth = w1 * U; g.strokeStyle = c1; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+    g.lineWidth = w2 * U; g.strokeStyle = c2; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+    g.fillStyle = c1; g.beginPath(); g.arc(x1, y1, w1 * U * 0.5, 0, 7); g.fill(); // codo/rodilla redondeado
+    if (hand) { const ux = Math.sin(a + e), uy = Math.cos(a + e); g.fillStyle = hand; g.beginPath(); g.ellipse(x2 + ux * 0.018 * U, y2 + uy * 0.018 * U, 0.024 * U, 0.03 * U, -(a + e), 0, 7); g.fill(); }
+    return [x2, y2] as const;
   };
-  const back = 'rgba(255,255,255,0.62)';
-  // piernas
-  limb(0, hipY, ll[0], ll[1], 0.215, 0.215, back, lw); limb(0, hipY, rl[0], rl[1], 0.215, 0.215, ink, lw);
+  // piernas y zapatos
+  const leg = (a: [number, number], back: boolean) => { const col = back ? shade(C.bot, -0.22) : C.bot; const [fx, fy] = limb(back ? -ww * 0.45 : ww * 0.45, hipY, a[0], a[1], 0.23, 0.22, col, col, 0.082, 0.07); g.fillStyle = back ? shade(C.shoe, -0.1) : C.shoe; g.beginPath(); g.ellipse(fx + 0.025 * U, fy, 0.05 * U, 0.021 * U, 0, 0, 7); g.fill(); };
+  leg(ll, true); leg(rl, false);
+  // cuerpo superior (rota con la inclinación alrededor de la cadera) + respiración
+  g.save(); g.translate(0, hipY); g.rotate(lean); g.translate(0, -hipY); g.translate(0, hipY); g.scale(1 + breathe * 0.012, 1 + breathe * 0.014); g.translate(0, -hipY);
+  const sleeve = style === 'casual' ? C.top : C.top, fore = style === 'casual' ? skin : sleeve;
+  const sh = [-hw * 0.92, shY + 0.02 * U], shR = [hw * 0.92, shY + 0.02 * U];
   // brazo trasero
-  const [lhx, lhy] = limb(neckX, shY, la[0], la[1], 0.17, 0.16, back, lw);
-  // torso
-  g.strokeStyle = ink; g.lineWidth = lw * 1.25; g.beginPath(); g.moveTo(0, hipY); g.lineTo(neckX, neckY); g.stroke();
-  // brazo delantero + objeto en mano
-  const [rhx, rhy] = limb(neckX, shY, ra[0], ra[1], 0.17, 0.16, ink, lw);
-  g.fillStyle = o.pal.acc; g.beginPath(); g.arc(rhx, rhy, lw * 0.75, 0, Math.PI * 2); g.fill(); g.beginPath(); g.arc(lhx, lhy, lw * 0.6, 0, Math.PI * 2); g.fill();
-  if (pose === 'pointing') { g.strokeStyle = o.pal.acc; g.lineWidth = lw * 0.7; g.beginPath(); g.moveTo(rhx, rhy); g.lineTo(rhx + H * 0.07, rhy - H * 0.01); g.stroke(); }
-  if (HELD.has(o.prop)) drawProp(g, o.prop, rhx + H * 0.02, rhy, H * 0.3, tt, o.pal, true);
+  const [lhx, lhy] = limb(sh[0], sh[1], la[0], la[1], 0.15, 0.14, shade(sleeve, -0.28), style === 'casual' ? shade(skin, -0.2) : shade(fore, -0.28), 0.062, 0.052, shade(skin, -0.15));
+  // torso con gradiente (luz arriba-izquierda)
+  const tg = g.createLinearGradient(-hw, 0, hw, 0); tg.addColorStop(0, shade(C.top, 0.1)); tg.addColorStop(0.55, C.top); tg.addColorStop(1, shade(C.top, -0.24));
+  const body = () => { g.beginPath(); g.moveTo(-hw, shY + 0.03 * U); g.quadraticCurveTo(-hw, shY - 0.005 * U, -hw * 0.6, shY - 0.008 * U); g.lineTo(hw * 0.6, shY - 0.008 * U); g.quadraticCurveTo(hw, shY - 0.005 * U, hw, shY + 0.03 * U); g.lineTo(ww + 0.006 * U, hipY + 0.015 * U); g.quadraticCurveTo(0, hipY + 0.035 * U, -ww - 0.006 * U, hipY + 0.015 * U); g.closePath(); };
+  g.fillStyle = C.under; body(); g.fill();
+  // cuello y camiseta interior
+  g.fillStyle = shade(skin, -0.08); g.fillRect(-0.022 * U, shY - 0.045 * U, 0.044 * U, 0.06 * U);
+  g.fillStyle = tg; body(); g.fill(); g.strokeStyle = tg; g.lineWidth = 0.014 * U; g.stroke();
+  g.save(); body(); g.clip();
+  if (style === 'labcoat') { g.fillStyle = C.under; g.beginPath(); g.moveTo(-0.025 * U, shY); g.lineTo(0.025 * U, shY); g.lineTo(0.03 * U, hipY + 0.04 * U); g.lineTo(-0.03 * U, hipY + 0.04 * U); g.fill(); g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(hw * 0.35, shY + 0.1 * U, 0.05 * U, 0.04 * U); g.fillStyle = '#e04f5f'; g.fillRect(hw * 0.45, shY + 0.085 * U, 0.008 * U, 0.03 * U); }
+  if (style === 'tactical') { g.fillStyle = '#26302d'; g.fillRect(-hw, shY + 0.035 * U, hw * 2, 0.22 * U); g.fillStyle = '#313d39'; for (const px of [-0.062, 0.016]) { g.fillRect(px * U, shY + 0.1 * U, 0.046 * U, 0.05 * U); g.fillStyle = '#1d2523'; g.fillRect(px * U, shY + 0.1 * U, 0.046 * U, 0.008 * U); g.fillStyle = '#313d39'; } g.fillStyle = '#d8d6cc'; g.fillRect(-0.02 * U, shY, 0.04 * U, 0.04 * U); g.fillStyle = '#e0243a'; g.beginPath(); g.arc(-0.055 * U, shY + 0.065 * U, 0.016 * U, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(-0.055 * U, shY + 0.065 * U, 0.008 * U, 0, 7); g.fill(); }
+  if (style === 'hoodie') { g.fillStyle = shade(C.top, -0.18); g.fillRect(-0.06 * U, hipY - 0.1 * U, 0.12 * U, 0.075 * U); g.strokeStyle = '#fff'; g.lineWidth = 0.007 * U; g.beginPath(); g.moveTo(-0.018 * U, shY + 0.02 * U); g.lineTo(-0.02 * U, shY + 0.09 * U); g.moveTo(0.018 * U, shY + 0.02 * U); g.lineTo(0.02 * U, shY + 0.1 * U); g.stroke(); }
+  if (style === 'trench') { g.strokeStyle = shade(C.top, -0.35); g.lineWidth = 0.008 * U; g.beginPath(); g.moveTo(0, shY + 0.03 * U); g.lineTo(0, hipY + 0.03 * U); g.stroke(); g.fillStyle = '#5b4126'; g.fillRect(-ww, hipY - 0.045 * U, ww * 2, 0.02 * U); g.fillStyle = '#d9b04c'; g.fillRect(-0.008 * U, hipY - 0.047 * U, 0.016 * U, 0.024 * U); g.fillStyle = shade(C.top, -0.2); g.beginPath(); g.moveTo(-0.03 * U, shY); g.lineTo(-0.075 * U, shY + 0.08 * U); g.lineTo(-0.01 * U, shY + 0.05 * U); g.fill(); g.beginPath(); g.moveTo(0.03 * U, shY); g.lineTo(0.075 * U, shY + 0.08 * U); g.lineTo(0.01 * U, shY + 0.05 * U); g.fill(); }
+  if (style === 'casual') { g.fillStyle = 'rgba(255,255,255,0.9)'; g.font = `900 ${0.04 * U}px system-ui`; g.textAlign = 'center'; g.fillText('★', 0, shY + 0.11 * U); }
+  g.fillStyle = 'rgba(255,255,255,0.1)'; g.fillRect(-hw, shY, hw * 0.45, 0.3 * U); // brillo
+  g.restore();
+  // brazo delantero
+  const [rhx, rhy] = limb(sh[0] * -1, shR[1], ra[0], ra[1], 0.15, 0.14, sleeve, fore, 0.066, 0.055, skin);
+  if (HELD.has(o.prop)) drawProp(g, o.prop, rhx + U * 0.03, rhy - U * 0.02, U * 0.28, tt, o.pal, true);
+  void lhx; void lhy;
   // cabeza
-  const hr = 0.118 * U, hx = neckX + Math.sin(tilt) * 0.05 * U, hy = neckY - hr - 0.012 * U;
-  g.save(); g.translate(hx, hy); g.rotate(tilt);
-  g.fillStyle = fill; g.strokeStyle = ink; g.lineWidth = lw * 1.2; g.beginPath(); g.arc(0, 0, hr, 0, Math.PI * 2); g.fill(); g.stroke();
-  // ojos con parpadeo
-  const blinkPh = (tt % 3.2); const blink = blinkPh > 3.05 ? 0.12 : 1, ex = hr * 0.38, ey = -hr * 0.1, er = hr * 0.17 * rig.eyes;
-  for (const sgn of [-1, 1]) {
-    g.fillStyle = ink; g.beginPath(); g.ellipse(sgn * ex + hr * 0.1, ey, er * 0.8, er * blink, 0, 0, Math.PI * 2); g.fill();
-    if (blink > 0.5) { g.fillStyle = '#0b0b14'; g.beginPath(); g.arc(sgn * ex + hr * 0.1 + er * 0.2, ey, er * 0.38, 0, Math.PI * 2); g.fill(); }
-    // cejas expresivas (sorpresa arriba / duda inclinada)
-    const b = rig.brow * k; g.strokeStyle = ink; g.lineWidth = lw * 0.62; g.beginPath();
-    const by = ey - er * 1.9 - b * hr * 0.28, tiltB = (pose === 'thinking' ? (sgn > 0 ? -1 : 1) * 0.2 : pose === 'shocked' ? 0 : -sgn * b * 0.12) * hr;
-    g.moveTo(sgn * ex + hr * 0.1 - er, by + tiltB * (sgn > 0 ? 1 : -1) * 0.5); g.lineTo(sgn * ex + hr * 0.1 + er, by - tiltB * (sgn > 0 ? 1 : -1) * 0.5); g.stroke();
+  const hr = 0.067 * U, hrv = 0.079 * U, hx = Math.sin(lean) * 0.0 + (rig.look * 0.004 * U), hy = shY - 0.05 * U - hrv;
+  g.save(); g.translate(hx, hy); g.rotate(tilt); const lk = rig.look * k * 0.012 * U;
+  // pelo (parte trasera)
+  g.fillStyle = hairC; if (v % 4 === 1) { g.beginPath(); g.ellipse(0, hrv * 0.35, hr * 1.18, hrv * 1.25, 0, 0, 7); g.fill(); } if (v % 4 === 3) { g.beginPath(); g.arc(-hr * 0.95, -hrv * 0.55, hr * 0.38, 0, 7); g.fill(); }
+  if (style === 'hoodie') { g.fillStyle = shade(C.top, -0.25); g.beginPath(); g.ellipse(0, hrv * 1.05, hr * 1.3, hr * 0.5, 0, 0, 7); g.fill(); }
+  // orejas y cara
+  g.fillStyle = shade(skin, -0.1); g.beginPath(); g.ellipse(-hr * 0.98, 0.1 * hrv, hr * 0.18, hrv * 0.18, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(hr * 0.98, 0.1 * hrv, hr * 0.18, hrv * 0.18, 0, 0, 7); g.fill();
+  const fg = g.createLinearGradient(-hr, -hrv, hr, hrv); fg.addColorStop(0, shade(skin, 0.12)); fg.addColorStop(0.6, skin); fg.addColorStop(1, shade(skin, -0.2));
+  g.fillStyle = fg; g.beginPath(); g.ellipse(0, 0, hr, hrv, 0, 0, 7); g.fill();
+  // pelo frontal por variante
+  g.fillStyle = hairC; g.beginPath();
+  if (v % 4 === 0) { g.moveTo(-hr * 1.02, -hrv * 0.1); g.quadraticCurveTo(-hr * 1.05, -hrv * 1.25, 0, -hrv * 1.12); g.quadraticCurveTo(hr * 1.1, -hrv * 1.2, hr * 1.02, -hrv * 0.1); g.quadraticCurveTo(hr * 0.6, -hrv * 0.55, hr * 0.1, -hrv * 0.62); g.quadraticCurveTo(-hr * 0.5, -hrv * 0.45, -hr * 1.02, -hrv * 0.1); }
+  else if (v % 4 === 1) { g.moveTo(-hr * 1.1, hrv * 0.2); g.quadraticCurveTo(-hr * 1.1, -hrv * 1.3, 0, -hrv * 1.15); g.quadraticCurveTo(hr * 1.1, -hrv * 1.3, hr * 1.1, hrv * 0.2); g.quadraticCurveTo(hr * 0.9, -hrv * 0.35, hr * 0.1, -hrv * 0.5); g.quadraticCurveTo(-hr * 0.7, -hrv * 0.2, -hr * 1.1, hrv * 0.2); }
+  else if (v % 4 === 2) { for (let i = 0; i < 7; i++) { const aa = Math.PI + (i / 6) * Math.PI; g.moveTo(Math.cos(aa) * hr * 1.12 + hr * 0.3, Math.sin(aa) * hrv * 1.12); g.arc(Math.cos(aa) * hr * 0.98, Math.sin(aa) * hrv * 1.0, hr * 0.34, 0, 7); } }
+  else { g.moveTo(-hr * 1.02, -hrv * 0.05); g.quadraticCurveTo(-hr * 1.0, -hrv * 1.25, 0, -hrv * 1.1); g.quadraticCurveTo(hr * 1.05, -hrv * 1.25, hr * 1.02, -hrv * 0.05); g.quadraticCurveTo(hr * 0.5, -hrv * 0.6, -hr * 0.2, -hrv * 0.55); g.quadraticCurveTo(-hr * 0.7, -hrv * 0.5, -hr * 1.02, -hrv * 0.05); }
+  g.fill();
+  if (style === 'trench') { g.fillStyle = '#5b4126'; g.beginPath(); g.ellipse(0, -hrv * 0.78, hr * 1.35, hr * 0.22, 0, 0, 7); g.fill(); g.beginPath(); g.moveTo(-hr * 0.85, -hrv * 0.75); g.quadraticCurveTo(0, -hrv * 1.55, hr * 0.85, -hrv * 0.75); g.fill(); }
+  if (style === 'hoodie') { g.strokeStyle = '#222'; g.lineWidth = 0.011 * U; g.beginPath(); g.arc(0, -hrv * 0.15, hr * 1.12, Math.PI * 1.02, Math.PI * 1.98); g.stroke(); g.fillStyle = '#222'; g.beginPath(); g.ellipse(-hr * 1.1, hrv * 0.1, hr * 0.2, hr * 0.32, 0, 0, 7); g.fill(); g.beginPath(); g.ellipse(hr * 1.1, hrv * 0.1, hr * 0.2, hr * 0.32, 0, 0, 7); g.fill(); }
+  // ojos con párpadeo, cejas y mirada
+  const bl = (tt % 3.6) > 3.48 ? 0.1 : 1, ey = hrv * 0.02;
+  for (const sg of [-1, 1]) {
+    const exx = sg * hr * 0.4 + hr * 0.1 + lk * 0.4, er = hr * 0.19 * rig.eyes;
+    g.fillStyle = '#fff'; g.beginPath(); g.ellipse(exx, ey, er * 1.25, er * 0.95 * bl, 0, 0, 7); g.fill();
+    if (bl > 0.5) { g.fillStyle = '#3b2a1f'; g.beginPath(); g.arc(exx + lk * 0.9, ey, er * 0.62, 0, 7); g.fill(); g.fillStyle = '#0e0b10'; g.beginPath(); g.arc(exx + lk * 0.9, ey, er * 0.3, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(exx + lk * 0.9 - er * 0.22, ey - er * 0.22, er * 0.14, 0, 7); g.fill(); }
+    else { g.strokeStyle = ink; g.lineWidth = hr * 0.07; g.beginPath(); g.moveTo(exx - er, ey); g.lineTo(exx + er, ey); g.stroke(); }
+    const bv = (sg < 0 ? rig.browL : rig.brow) * k; g.strokeStyle = hairC === '#8a8a92' ? '#555' : hairC; g.lineWidth = hr * 0.11; g.beginPath();
+    const by = ey - er * 1.9 - bv * hr * 0.32, tl = (pose === 'action' || pose === 'investigating' ? sg * -0.35 : pose === 'surprised' ? 0 : sg * 0.12 * bv) * hr * 0.5;
+    g.moveTo(exx - er * 1.4, by + tl + (sg < 0 ? hr * 0.04 : 0)); g.quadraticCurveTo(exx, by - hr * 0.05 - (sg < 0 && pose === 'intrigued' ? hr * 0.1 : 0), exx + er * 1.4, by - tl + (sg > 0 ? hr * 0.02 : 0)); g.stroke();
   }
-  // boca sincronizada con la locución
-  const my = hr * 0.5, mouth = rig.mouth; const talk = o.speak > 0 ? clamp(Math.abs(Math.sin(tt * 11.3)) * 0.75 + Math.abs(Math.sin(tt * 6.1 + 1)) * 0.35) : 0;
-  g.strokeStyle = ink; g.lineWidth = lw * 0.62; g.fillStyle = '#12121c';
-  if (talk > 0.12) { g.beginPath(); g.ellipse(hr * 0.1, my, hr * (0.2 + 0.1 * talk), hr * (0.06 + 0.2 * talk), 0, 0, Math.PI * 2); g.fill(); g.stroke(); }
-  else if (mouth === 'o') { g.beginPath(); g.ellipse(hr * 0.1, my, hr * 0.17, hr * 0.24, 0, 0, Math.PI * 2); g.fill(); g.stroke(); }
-  else if (mouth === 'grin') { g.beginPath(); g.moveTo(-hr * 0.3, my - hr * 0.1); g.quadraticCurveTo(hr * 0.1, my + hr * 0.55, hr * 0.5, my - hr * 0.1); g.closePath(); g.fillStyle = '#fff'; g.fill(); g.stroke(); }
-  else if (mouth === 'flat') { g.beginPath(); g.moveTo(-hr * 0.15, my + hr * 0.05); g.lineTo(hr * 0.35, my - hr * 0.02); g.stroke(); }
-  else { g.beginPath(); g.moveTo(-hr * 0.25, my - hr * 0.05); g.quadraticCurveTo(hr * 0.1, my + hr * 0.3, hr * 0.45, my - hr * 0.05); g.stroke(); }
+  // nariz
+  g.strokeStyle = shade(skin, -0.28); g.lineWidth = hr * 0.07; g.beginPath(); g.moveTo(hr * 0.14 + lk * 0.4, hrv * 0.12); g.quadraticCurveTo(hr * 0.28 + lk * 0.4, hrv * 0.3, hr * 0.12 + lk * 0.4, hrv * 0.36); g.stroke();
+  if (style === 'labcoat') { g.strokeStyle = '#222'; g.lineWidth = hr * 0.07; for (const sg of [-1, 1]) { g.beginPath(); g.arc(sg * hr * 0.4 + hr * 0.1 + lk * 0.4, ey, hr * 0.27, 0, 7); g.stroke(); } g.beginPath(); g.moveTo(hr * 0.1 - hr * 0.13 + lk * 0.4, ey); g.lineTo(hr * 0.1 + hr * 0.13 + lk * 0.4, ey); g.stroke(); }
+  // boca con visemas
+  const my = hrv * 0.58, mx = hr * 0.1 + lk * 0.5, talk = o.speak > 0 ? clamp(Math.abs(Math.sin(tt * 10.7)) * 0.8 + Math.abs(Math.sin(tt * 6.3 + 1)) * 0.3) : 0; const vis = Math.floor(tt * 9.5) % 4;
+  g.fillStyle = '#4a1a22'; g.strokeStyle = '#7d2f3a'; g.lineWidth = hr * 0.08;
+  if (talk > 0.15) { g.beginPath(); if (vis === 0) g.ellipse(mx, my, hr * 0.2, hr * (0.07 + 0.2 * talk), 0, 0, 7); else if (vis === 1) g.ellipse(mx, my, hr * 0.13, hr * (0.1 + 0.12 * talk), 0, 0, 7); else if (vis === 2) g.ellipse(mx, my, hr * 0.28, hr * (0.05 + 0.1 * talk), 0, 0, 7); else g.ellipse(mx, my, hr * 0.17, hr * (0.06 + 0.17 * talk), 0, 0, 7); g.fill(); g.stroke(); if (talk > 0.5 && vis !== 1) { g.fillStyle = '#fff'; g.fillRect(mx - hr * 0.13, my - hr * 0.06 - hr * 0.04, hr * 0.26, hr * 0.07); } }
+  else if (rig.mouth === 'o') { g.beginPath(); g.ellipse(mx, my, hr * 0.16, hr * 0.22, 0, 0, 7); g.fill(); g.stroke(); }
+  else if (rig.mouth === 'grin') { g.beginPath(); g.moveTo(mx - hr * 0.32, my - hr * 0.08); g.quadraticCurveTo(mx, my + hr * 0.42, mx + hr * 0.34, my - hr * 0.08); g.closePath(); g.fillStyle = '#fff'; g.fill(); g.stroke(); }
+  else if (rig.mouth === 'flat') { g.beginPath(); g.moveTo(mx - hr * 0.2, my); g.lineTo(mx + hr * 0.24, my - hr * 0.02); g.stroke(); }
+  else if (rig.mouth === 'smirk') { g.beginPath(); g.moveTo(mx - hr * 0.2, my + hr * 0.02); g.quadraticCurveTo(mx + hr * 0.1, my + hr * 0.12, mx + hr * 0.32, my - hr * 0.1); g.stroke(); }
+  else { g.beginPath(); g.moveTo(mx - hr * 0.26, my - hr * 0.04); g.quadraticCurveTo(mx + hr * 0.04, my + hr * 0.28, mx + hr * 0.34, my - hr * 0.04); g.stroke(); }
+  if (style === 'hoodie') { /* auriculares al cuello */ g.strokeStyle = '#222'; g.lineWidth = hr * 0.14; g.beginPath(); g.arc(0, hrv * 0.3, hr * 1.12, Math.PI * 0.12, Math.PI * 0.88); g.stroke(); }
   g.restore();
+  g.restore(); // fin cuerpo superior
   g.restore();
-  // fuera del rig (sin espejo): efectos y objetos flotantes
-  const hxW = cx + (hx + shake * H) * sx, hyW = feetY - (jump + bob) * H + hy;
-  if (pose === 'running') speedLines(g, cx - sx * H * 0.22, feetY - H * 0.5, H, tt, o.pal, sx);
-  if (pose === 'celebrating') confetti(g, cx, feetY - H * 0.95, H, tt, o.pal);
-  if (o.prop !== 'none' && !HELD.has(o.prop)) drawProp(g, o.prop, cx + sx * H * 0.5, feetY - H * 0.78 + Math.sin(tt * 2.2) * H * 0.02, H * 0.34, tt, o.pal, false);
-  if (o.bubble) bubble(g, hxW + sx * hr * 1.0, hyW - hr * 1.1, H, tt, o.bubble, o.pal, !!o.thought, sx, o.speak > 0);
+  const hxW = cx + (hx + shake * H) * sx, hyW = feetY - bounce * H + hy - hrv;
+  if (pose === 'action') speedLines(g, cx - sx * H * 0.24, feetY - H * 0.5, H, tt, o.pal, sx);
+  if (o.prop !== 'none' && !HELD.has(o.prop)) drawProp(g, o.prop, cx + sx * H * 0.5, feetY - H * 0.8 + Math.sin(tt * 2.2) * H * 0.02, H * 0.34, tt, o.pal, false);
+  if (o.bubble) bubble(g, hxW + sx * hr * 1.0, hyW + hrv * 0.2, H, tt, o.bubble, o.pal, !!o.thought, sx, o.speak > 0);
 }
 
 function speedLines(g: CanvasRenderingContext2D, x: number, y: number, H: number, t: number, pal: Palette, sx: number) {
@@ -117,9 +170,9 @@ function confetti(g: CanvasRenderingContext2D, x: number, y: number, H: number, 
 /** Bocadillo de diálogo o de pensamiento que aparece con muelle y flota. */
 export function bubble(g: CanvasRenderingContext2D, x: number, y: number, H: number, t: number, text: string, pal: Palette, thought: boolean, sx = 1, talking = false) {
   const k = spring(clamp((t - 0.5) / 0.6)); if (k <= 0.01) return;
-  const fs = H * 0.115, bob = Math.sin(t * 2.2) * H * 0.012;
+  const fs = H * 0.085, bob = Math.sin(t * 2.2) * H * 0.012;
   g.save(); g.font = `800 ${fs}px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`; const tw = g.measureText(text).width, bw = tw + fs * 1.1, bh = fs * 1.7;
-  const bx = x + sx * (H * 0.06) - (sx < 0 ? bw : 0), by = y - bh - H * 0.06 + bob;
+  const cw = g.canvas?.width ?? 1e5, bx = clamp(x + sx * (H * 0.06) - (sx < 0 ? bw : 0), 8, Math.max(8, cw - bw - 8)), by = y - bh - H * 0.06 + bob;
   g.translate(bx + bw / 2, by + bh); g.scale(k, k); g.translate(-(bx + bw / 2), -(by + bh));
   g.fillStyle = '#ffffff'; g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 2; g.shadowColor = 'rgba(0,0,0,0.35)'; g.shadowBlur = H * 0.05;
   g.beginPath(); g.roundRect ? g.roundRect(bx, by, bw, bh, bh * 0.5) : g.rect(bx, by, bw, bh); g.fill(); g.shadowBlur = 0;
