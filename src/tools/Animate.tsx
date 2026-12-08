@@ -36,6 +36,7 @@ export default function Animate({ active }: { active: boolean }) {
   const [aiImg, setAiImg] = useState<string | null>(null);
   const vid = useRef<HTMLVideoElement | null>(null); const demoC = useRef<HTMLCanvasElement | null>(null);
   const state = useRef({ style, intensity, custom }); state.current = { style, intensity, custom };
+  const cvRef = useRef<HTMLCanvasElement | null>(null); cvRef.current = cv;
   const rendering = useRef(false); const glRef = useRef<StyleGL | null>(null);
   const fileRef = useRef<HTMLInputElement>(null); const refFile = useRef<HTMLInputElement>(null);
   const currentCustom = useMemo(() => custom.find((c) => 'c:' + c.id === String(style)), [custom, style]);
@@ -85,7 +86,8 @@ export default function Animate({ active }: { active: boolean }) {
   };
 
   const render = async (): Promise<string> => {
-    if (!cv) return 'Abre la pestaña Animate'; app.play(null); rendering.current = true; setProg(0); app.setBusy('animate', true);
+    for (let i = 0; i < 30 && !cvRef.current; i++) await new Promise((r) => setTimeout(r, 100));
+    const cv = cvRef.current; if (!cv) return 'Abre la pestaña Animate'; app.play(null); rendering.current = true; setProg(0); app.setBusy('animate', true);
     const v = vid.current; const dur = v ? Math.min(60, v.duration || 8) : 6;
     let aud: MediaStream | null = null; try { if (v) { v.muted = false; aud = (v as any).captureStream?.() ?? null; if (aud && !aud.getAudioTracks().length) aud = null; } } catch { /* */ }
     if (v) { v.currentTime = 0; await v.play().catch(() => {}); }

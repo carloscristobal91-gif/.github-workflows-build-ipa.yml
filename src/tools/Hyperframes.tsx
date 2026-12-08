@@ -37,6 +37,7 @@ export default function Hyperframes({ active }: { active: boolean }) {
   const [cv, setCv] = useState<HTMLCanvasElement | null>(null);
   const mode = useRef<Mode>({ t: 'idle' });
   const scenesRef = useRef(scenes); scenesRef.current = scenes;
+  const cvRef = useRef<HTMLCanvasElement | null>(null); cvRef.current = cv;
   const exporting = useRef(false); const cancel = useRef({ cancelled: false });
   const { w, h } = ASPECTS[aspect];
   const list = useMemo(() => BLOCKS.filter((b) => filter === 'all' || b.cat === filter), [filter]);
@@ -83,7 +84,8 @@ export default function Hyperframes({ active }: { active: boolean }) {
 
   const exportVideo = async (): Promise<string> => {
     const sc = scenesRef.current; if (!sc.length) { app.toast('No hay escenas que exportar'); return 'Sin escenas'; }
-    if (!cv) { app.setTab('hyperframes'); app.toast('Abre la pestaña para exportar'); return 'Lienzo no disponible'; }
+    if (!cvRef.current) { app.setTab('hyperframes'); for (let i = 0; i < 30 && !cvRef.current; i++) await new Promise((r) => setTimeout(r, 100)); }
+    const cv = cvRef.current; if (!cv) { app.toast('Abre la pestaña para exportar'); return 'Lienzo no disponible'; }
     app.play(null); exporting.current = true; cancel.current = { cancelled: false }; setProgress(0); app.setBusy('hyperframes', true);
     const T = totalDuration(sc); const g = cv.getContext('2d')!; const rec = startRecording(cv, 30, null, 6_000_000);
     try {

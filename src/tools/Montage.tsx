@@ -56,6 +56,7 @@ export default function Montage({ active }: { active: boolean }) {
   const [cv, setCv] = useState<HTMLCanvasElement | null>(null);
   const [previewing, setPreviewing] = useState<string | null>(null);
   const { w, h } = ASPECTS[aspect];
+  const cvRef = useRef<HTMLCanvasElement | null>(null); cvRef.current = cv;
   const rendering = useRef(false); const stopFlag = useRef({ cancelled: false });
   const S = useRef({ scenes, rate, captions, idea }); S.current = { scenes, rate, captions, idea };
   const cache = useRef<Record<string, AudioBuffer>>({}); const prevAC = useRef<AudioContext | null>(null);
@@ -120,7 +121,8 @@ export default function Montage({ active }: { active: boolean }) {
 
   const renderFinal = async (): Promise<string> => {
     const sc = S.current.scenes; if (!sc.length) { app.toast('Primero crea el guion'); throw new Error('Sin guion'); }
-    if (!cv) { app.setTab('montage'); app.toast('Abre la pestaña Montage para renderizar'); throw new Error('Lienzo no disponible'); }
+    if (!cvRef.current) { app.setTab('montage'); for (let i = 0; i < 30 && !cvRef.current; i++) await new Promise((r) => setTimeout(r, 100)); }
+    const cv = cvRef.current; if (!cv) { app.toast('Abre la pestaña Montage para renderizar'); throw new Error('Lienzo no disponible'); }
     rendering.current = true; stopFlag.current = { cancelled: false }; setResult(null); app.play(null); app.setBusy('montage', true); setStep(3); setProg(0);
     try {
       const clips: (AudioBuffer | null)[] = []; const durs: number[] = [];

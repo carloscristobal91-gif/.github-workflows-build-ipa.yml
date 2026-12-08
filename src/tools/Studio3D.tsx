@@ -27,6 +27,7 @@ export default function Studio3D({ active }: { active: boolean }) {
   const [busy, setBusy] = useState(false);
   const [prog, setProg] = useState<number | null>(null);
   const [cv, setCv] = useState<HTMLCanvasElement | null>(null);
+  const cvRef = useRef<HTMLCanvasElement | null>(null); cvRef.current = cv;
   const eng = useRef<Engine | null>(null); const specRef = useRef(spec); specRef.current = spec;
   const opts = useRef({ shadows, fps, quality, light, exposure }); opts.current = { shadows, fps, quality, light, exposure };
   const { w, h } = ASPECTS[aspect];
@@ -53,7 +54,8 @@ export default function Studio3D({ active }: { active: boolean }) {
     } finally { setBusy(false); }
   };
   const record = async (seconds = secs): Promise<string> => {
-    const c = cv; const e = eng.current; if (!c || !e) { app.toast('Abre la pestaña Estudio 3D'); return 'Visor no disponible'; }
+    for (let i = 0; i < 30 && !(cvRef.current && eng.current); i++) await new Promise((r) => setTimeout(r, 100));
+    const c = cvRef.current; const e = eng.current; if (!c || !e) { app.toast('Abre la pestaña Estudio 3D'); return 'Visor no disponible'; }
     app.play(null); e.resetCamera(); setProg(0); app.setBusy('studio3d', true);
     const rec = startRecording(c, fps, null, 8_000_000);
     try {
