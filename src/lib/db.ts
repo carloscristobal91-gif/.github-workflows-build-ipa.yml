@@ -1,0 +1,38 @@
+import type { CustomStyle, VideoItem } from '../types';
+
+const DB = 'ai-video-studio';
+type Store = 'videos' | 'projects' | 'styles';
+let dbp: Promise<IDBDatabase> | null = null;
+
+function open(): Promise<IDBDatabase> {
+  if (!dbp) {
+    dbp = new Promise((res, rej) => {
+      const r = indexedDB.open(DB, 1);
+      r.onupgradeneeded = () => {
+        for (const s of ['videos', 'projects', 'styles']) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: 'id' });
+      };
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+  }
+  return dbp;
+}
+async function tx<T>(store: Store, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const db = await open();
+  return new Promise((res, rej) => {
+    const t = db.transaction(store, mode);
+    const rq = fn(t.objectStore(store));
+    t.oncomplete = () => res(rq.result);
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error);
+  });
+}
+export const dbPut = <T extends { id: string }>(s: Store, v: T) => tx(s, 'readwrite', (o) => o.put(v));
+export const dbGet = <T>(s: Store, id: string) => tx<T | undefined>(s, 'readonly', (o) => o.get(id));
+export const dbAll = <T>(s: Store) => tx<T[]>(s, 'readonly', (o) => o.getAll());
+export const dbDel = (s: Store, id: string) => tx(s, 'readwrite', (o) => o.delete(id));
+
+export const saveVideo = (v: VideoItem) => dbPut('videos', v);
+export const loadVideos = async () => (await dbAll<VideoItem>('videos')).sort((a, b) => b.createdAt - a.createdAt);
+export const saveStyle = (s: CustomStyle) => dbPut('styles', s);
+export const loadStyles = () => dbAll<CustomStyle>('styles');
