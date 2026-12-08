@@ -104,23 +104,3 @@ export async function mediaDuration(blob: Blob): Promise<number> {
     return isFinite(v.duration) ? v.duration : 0;
   } catch { return 0; } finally { URL.revokeObjectURL(url); }
 }
-
-export function download(blob: Blob, name: string) {
-  if (isNative()) { void nativeShare(blob, name); return; }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = name;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-}
-export async function shareOrDownload(blob: Blob, name: string): Promise<'shared' | 'downloaded'> {
-  if (await nativeShare(blob, name)) return 'shared';
-  const f = new File([blob], name, { type: blob.type });
-  if (canShareFiles(f)) {
-    try { await navigator.share({ files: [f], title: name }); return 'shared'; } catch (e: any) { if (e?.name === 'AbortError') return 'shared'; }
-  }
-  download(blob, name);
-  return 'downloaded';
-}
-
-import { shareNative, isNative } from './native';
-const nativeShare = shareNative;

@@ -16,7 +16,7 @@ export interface Project {
   v: 1; id: string; sampleId?: string; cur: PhaseId;
   concept: Meta & { idea: string; title: string; aspect: Aspect; tone: string };
   script: Meta & { scenes: MScene[]; topic: string };
-  style: Meta & { grade: 'none' | 'cine' | 'doc' | 'moody' | 'vivid'; trans: 'cross' | 'zoom'; captions: boolean; musicName: string; musicVol: number; duck: boolean; duckLevel: number; engine: 'auto' | 'eleven' | 'openai' | 'native' | 'none'; lang: string; rate: number; oaVoice: string; look: string };
+  style: Meta & { grade: 'none' | 'cine' | 'doc' | 'moody' | 'vivid'; trans: 'cross' | 'zoom'; captions: boolean; musicName: string; musicVol: number; duck: boolean; duckLevel: number; engine: 'auto' | 'eleven' | 'openai' | 'native' | 'none'; lang: string; rate: number; oaVoice: string; nativeVoice: string; pitch: number; look: string };
   generate: Meta & { videoId?: string; engine?: string; seconds?: number; lowBitrate: boolean };
   export: Meta & { fileName: string; saved: boolean };
 }
@@ -25,7 +25,7 @@ export const emptyProject = (): Project => ({
   v: 1, id: Math.random().toString(36).slice(2), cur: 'concept',
   concept: { ...meta(), idea: '', title: '', aspect: '9:16', tone: '' },
   script: { ...meta(), scenes: [], topic: '' },
-  style: { ...meta(), grade: 'cine', trans: 'cross', captions: true, musicName: '', musicVol: 0.45, duck: true, duckLevel: 0.25, engine: 'auto', lang: 'es', rate: 1, oaVoice: 'nova', look: '' },
+  style: { ...meta(), grade: 'cine', trans: 'cross', captions: true, musicName: '', musicVol: 0.45, duck: true, duckLevel: 0.25, engine: 'auto', lang: 'es', rate: 1, oaVoice: 'nova', nativeVoice: '', pitch: 1, look: '' },
   generate: { ...meta(), lowBitrate: false },
   export: { ...meta(), fileName: '', saved: false },
 });

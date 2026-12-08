@@ -1,6 +1,6 @@
 import { canRecord, recordError } from '../lib/caps';
 import React, { useEffect, useRef, useState } from 'react';
-import { Rocket, Film, Check, Loader2, Play, Square, Plus, Trash2, Share2, Scissors, Volume2, Wand2, Info, Lock, RefreshCw, AlertTriangle, ArrowLeft, FlaskConical } from 'lucide-react';
+import { Rocket, Film, Check, Loader2, Play, Square, Plus, Trash2, Share2, Scissors, Volume2, Wand2, Info, Lock, RefreshCw, AlertTriangle, ArrowLeft, FlaskConical, Settings } from 'lucide-react';
 import { useApp } from '../store';
 import LiveCanvas from '../components/LiveCanvas';
 import { Btn, Card, Label, Pill, Progress, Slider, Switch } from '../components/ui';
@@ -9,7 +9,7 @@ import { catOf, type Block, type CatId } from '../lib/blocks';
 import { drawBlock } from '../lib/blockRender';
 import { buildMix, decode, type VoiceClip } from '../lib/audio';
 import { clearMusic, loadMusic, musicBuffer, setMusic } from '../lib/music';
-import { nativeSpeak, nativeTtsProblem, nativeTtsSupported } from '../lib/nativeTts';
+import { nativeSpeak, nativeTtsProblem, nativeTtsSupported, nativeVoices, type NativeVoice } from '../lib/nativeTts';
 import { hasWebAudio, newAudioContext } from '../lib/caps';
 import { elevenTTS, llmJSON, openaiTTS } from '../lib/apiClient';
 import { getSettings, hasLLM, useSettings } from '../lib/settings';
@@ -64,6 +64,9 @@ export default function Montage({ active }: { active: boolean }) {
   const [lang, setLang] = useP('style', 'lang');
   const [oaVoice, setOaVoice] = useP('style', 'oaVoice');
   const [rate, setRate] = useP('style', 'rate');
+  const [pitch, setPitch] = useP('style', 'pitch');
+  const [nativeVoice, setNativeVoice] = useP('style', 'nativeVoice');
+  const [nvoices, setNvoices] = useState<NativeVoice[]>([]);
   const [musicName, setMusicName] = useP('style', 'musicName');
   const [musicVol, setMusicVol] = useP('style', 'musicVol');
   const [duck, setDuck] = useP('style', 'duck');
@@ -81,7 +84,7 @@ export default function Montage({ active }: { active: boolean }) {
   const { w, h } = ASPECTS[aspect];
   const cvRef = useRef<HTMLCanvasElement | null>(null); cvRef.current = cv;
   const rendering = useRef(false); const stopFlag = useRef({ cancelled: false });
-  const S = useRef({ scenes, rate, captions, idea, aspect, engine, trans, lang }); S.current = { scenes, rate, captions, idea, aspect, engine, trans, lang };
+  const S = useRef({ scenes, rate, captions, idea, aspect, engine, trans, lang, pitch, nativeVoice }); S.current = { scenes, rate, captions, idea, aspect, engine, trans, lang, pitch, nativeVoice };
   const cache = useRef<Record<string, AudioBuffer>>({}); const prevAC = useRef<AudioContext | null>(null);
   // Estado del pipeline: se conserva entre reintentos para no perder progreso (ni gastar créditos de IA dos veces)
   const pipe = useRef({ blobs: {} as Record<string, { blob: Blob; engine: string; kind: 'video' | 'image'; via: Eng }>, clips: null as (AudioBuffer | null)[] | null, durs: null as number[] | null, music: null as AudioBuffer | null, audioEng: '' });
@@ -94,6 +97,7 @@ export default function Montage({ active }: { active: boolean }) {
   const autoEngine = (): 'eleven' | 'openai' | 'native' | 'none' => (cloudOK && st.elevenKey ? 'eleven' : cloudOK && st.openaiKey ? 'openai' : nativeTtsSupported() ? 'native' : 'none');
   const effEngine = engine === 'auto' ? autoEngine() : engine;
   const noAI = !hasLLM();
+  useEffect(() => { if (!nativeTtsSupported()) return; let ok = true; nativeVoices(lang).then((v) => { if (!ok) return; setNvoices(v); if (nativeVoice && !v.find((x) => x.id === nativeVoice)) setNativeVoice(''); }); return () => { ok = false; }; }, [lang]); // eslint-disable-line
 
   const setPh = (id: PhaseId, p: Partial<PhaseView>) => setPhases((ps) => ps.map((x) => (x.id === id ? { ...x, ...p } : x)));
   const palIdx = () => PAL_BY.find(([r]) => r.test(S.current.idea))?.[1] ?? 6;
@@ -205,7 +209,7 @@ export default function Montage({ active }: { active: boolean }) {
       if (eng === 'none') { clips.push(null); durs.push(estDur(sc[i], rt)); }
       else {
         let b: AudioBuffer;
-        try { b = eng === 'native' ? await nativeSpeak(sc[i].text, lg, rt) : await decode(await ttsBlob(sc[i].text, eng)); }
+        try { b = eng === 'native' ? await nativeSpeak(sc[i].text, lg, rt, S.current.pitch, S.current.nativeVoice) : await decode(await ttsBlob(sc[i].text, eng)); }
         catch (e: any) { throw new ApiError('tts', `${name}: ${e?.message ?? e}`, undefined, name); }
         clips.push(b); durs.push(Math.max(2.6, b.duration + 0.9));
       }
@@ -283,7 +287,7 @@ export default function Montage({ active }: { active: boolean }) {
     setPreviewing('voz');
     try {
       let b: AudioBuffer;
-      if (e === 'native') { const prob = await nativeTtsProblem(lang); if (prob) throw new Error(prob); b = await nativeSpeak(t, lang, rate); } else b = await decode(await ttsBlob(t, e));
+      if (e === 'native') { const prob = await nativeTtsProblem(lang); if (prob) throw new Error(prob); b = await nativeSpeak(t, lang, rate, pitch, nativeVoice); } else b = await decode(await ttsBlob(t, e));
       const ac = newAudioContext(); prevAC.current?.close(); prevAC.current = ac; const src = ac.createBufferSource(); src.buffer = b; src.connect(ac.destination); src.onended = () => setPreviewing(null); src.start();
     } catch (er: any) { app.toast('Voz: ' + (er?.message ? String(er.message).slice(0, 120) : explainError(er).title)); setPreviewing(null); }
   };
@@ -419,13 +423,19 @@ export default function Montage({ active }: { active: boolean }) {
           <Label>Voz en off</Label>
 
           <div><Label>Motor de voz</Label><div className="flex gap-2 overflow-x-auto"><Pill on={engine === 'auto'} onClick={() => setEngine('auto')}>Automático</Pill><Pill on={engine === 'eleven'} onClick={() => (st.elevenKey && cloudOK ? setEngine('eleven') : app.toast('Añade tu clave ElevenLabs y activa el Modo Cloud en Ajustes'))}>ElevenLabs</Pill><Pill on={engine === 'openai'} onClick={() => (st.openaiKey && cloudOK ? setEngine('openai') : app.toast('Añade tu clave OpenAI y activa el Modo Cloud en Ajustes'))}>OpenAI TTS</Pill><Pill on={engine === 'native'} onClick={() => (nativeTtsSupported() ? setEngine('native') : app.toast('La voz nativa solo existe en la app Android'))}>Android (gratis){!nativeTtsSupported() && ' ✕'}</Pill><Pill on={engine === 'none'} onClick={() => setEngine('none')}>Sin voz</Pill></div>
-            <p className="text-[11px] text-zinc-500 mt-1.5">Orden automático: ElevenLabs/OpenAI (si hay clave) → voz de Android gratuita → silencio. Ahora: <b className="text-zinc-300">{{ eleven: 'ElevenLabs', openai: 'OpenAI TTS', native: 'Voz de Android', none: 'Sin voz' }[effEngine]}</b></p></div>
+</div>
+          <div className={`rounded-2xl border p-3 text-sm space-y-2 ${effEngine === 'native' ? 'border-sky-500/40 bg-sky-500/10' : effEngine === 'none' ? 'border-amber-500/40 bg-amber-500/10' : 'border-emerald-500/40 bg-emerald-500/10'}`} aria-live="polite">
+            <div className="font-bold flex gap-2 items-center"><Volume2 size={16} /> {effEngine === 'native' ? 'Usando voz nativa de Android (gratuita)' : effEngine === 'none' ? 'Sin voz: el vídeo saldrá sin locución' : `Usando ${effEngine === 'eleven' ? 'ElevenLabs' : 'OpenAI TTS'} (realista)`}</div>
+            {effEngine !== 'eleven' && <p className="text-xs text-zinc-300">{effEngine === 'native' ? 'Es la voz del sistema: suena más robótica. ' : ''}Para voz humana realista pega tu clave de ElevenLabs en Ajustes y activa el Modo Cloud.</p>}
+            {effEngine !== 'eleven' && <Btn variant="soft" className="w-full" onClick={() => app.setSettingsOpen(true)}><Settings size={16} /> Ajustes · pegar clave de ElevenLabs</Btn>}
+          </div>
           {effEngine === 'none' && engine !== 'none' && <div className="flex gap-2 text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3" role="alert"><AlertTriangle size={16} className="shrink-0 mt-0.5" /><span><b>No hay voz disponible: el vídeo saldrá sin locución.</b> Abre la app instalada en Android (voz gratuita del sistema) o añade una clave de ElevenLabs/OpenAI en Ajustes (⚙). No se usan pitidos ni sonidos sintéticos.{!hasWebAudio() && ' Además Web Audio no está disponible en este WebView.'}</span></div>}
-          {effEngine === 'native' && <div className="flex gap-2 text-[11px] text-zinc-400 bg-white/5 rounded-xl p-2.5"><Info size={14} className="shrink-0 mt-0.5" /><span>Se usa el motor de texto a voz de tu teléfono (Google/Samsung…). Si suena en otro idioma, instala la voz en Ajustes › Idioma › Salida de texto a voz.</span></div>}
+          {effEngine === 'native' && (<div><Label>Voz del teléfono</Label>{nvoices.length ? <select value={nativeVoice} onChange={(e) => setNativeVoice(e.target.value)} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 outline-none"><option value="">Predeterminada del sistema</option>{nvoices.map((v) => <option key={v.id} value={v.id}>{v.name} ({v.locale}{v.quality >= 400 ? ' · alta calidad' : ''}{v.network ? ' · requiere internet' : ''})</option>)}</select> : <p className="text-xs text-zinc-500">No se pudo listar voces para este idioma. Instala voces en Ajustes › Idioma › Salida de texto a voz (motor Google recomendado).</p>}<p className="text-[11px] text-zinc-500 mt-1">Prueba varias con «Preescuchar»: las «alta calidad» o de red suenan menos robóticas.</p></div>)}
           {voiceNote && <div className="flex gap-2 text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3" role="alert"><AlertTriangle size={16} className="shrink-0 mt-0.5" /><span><b>Último intento:</b> {voiceNote}</span></div>}
           <div><Label>Idioma</Label><div className="flex gap-2 overflow-x-auto">{[['es', 'Español'], ['en', 'English'], ['pt', 'Português'], ['fr', 'Français']].map(([k, l]) => <Pill key={k} on={lang === k} onClick={() => setLang(k)}>{l}</Pill>)}</div></div>
           {effEngine === 'openai' && (<div><Label>Voz</Label><div className="flex gap-2 overflow-x-auto">{['alloy', 'nova', 'onyx', 'shimmer', 'echo', 'fable'].map((v) => <Pill key={v} on={oaVoice === v} onClick={() => setOaVoice(v)}>{v}</Pill>)}</div></div>)}
           <Slider label="Velocidad" value={rate} min={0.7} max={1.4} step={0.05} onChange={setRate} fmt={(v) => v.toFixed(2) + '×'} />
+          {effEngine === 'native' && <Slider label="Tono (pitch)" value={pitch} min={0.7} max={1.3} step={0.05} onChange={setPitch} fmt={(v) => v.toFixed(2)} />}
           <Btn variant="ghost" className="w-full" onClick={previewVoice} disabled={previewing === 'voz'}>{previewing === 'voz' ? <Loader2 className="animate-spin" size={17} /> : <Volume2 size={17} />} Preescuchar</Btn>
           <Label>Música</Label>
 

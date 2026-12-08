@@ -38,7 +38,7 @@ export default function ReviewModal() {
         <div className="mx-auto w-10 h-1 rounded-full bg-white/20" />
         <h2 className="text-lg font-extrabold">Revisa tu vídeo</h2>
         <div className="rounded-2xl overflow-hidden bg-black flex justify-center">
-          {isVideo ? <SafeVideo key={review.id} src={url} poster={review.thumb} className="max-h-[42dvh] w-full" label="Vista previa del vídeo" onMeta={(v) => { setDim({ w: v.videoWidth, h: v.videoHeight }); if (isFinite(v.duration) && v.duration > 0) setDur(v.duration); }} />
+          {isVideo ? <SafeVideo key={review.id} src={url} poster={review.thumb} autoPlay loop className="max-h-[42dvh] w-full" label="Vista previa del vídeo" onMeta={(v) => { setDim({ w: v.videoWidth, h: v.videoHeight }); if (isFinite(v.duration) && v.duration > 0) setDur(v.duration); }} />
             : review.kind === 'image' ? <img src={url} className="max-h-[42dvh] object-contain" /> : <audio src={url} controls className="w-full" />}
         </div>
         <div className="grid grid-cols-2 gap-2 text-sm">

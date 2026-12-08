@@ -3,9 +3,11 @@ import { registerPlugin } from '@capacitor/core';
 import { isNative } from './native';
 import { newAudioContext } from './caps';
 
+export interface NativeVoice { id: string; name: string; locale: string; quality: number; latency: number; network: boolean }
 interface NativeTtsPlugin {
   check(o: { lang: string }): Promise<{ available: boolean; langOk: boolean; engine: string }>;
-  synthesize(o: { text: string; lang: string; rate: number }): Promise<{ base64: string; mime: string }>;
+  voices(o: { lang: string }): Promise<{ voices: NativeVoice[] }>;
+  synthesize(o: { text: string; lang: string; rate: number; pitch: number; voice: string }): Promise<{ base64: string; mime: string }>;
 }
 const Native = registerPlugin<NativeTtsPlugin>('NativeTts');
 export const nativeTtsSupported = () => isNative();
@@ -19,9 +21,11 @@ export async function nativeTtsProblem(lang: string): Promise<string | null> {
 }
 
 /** Sintetiza texto con la voz de Android y lo devuelve decodificado. Lanza Error con motivo legible. */
-export async function nativeSpeak(text: string, lang: string, rate = 1): Promise<AudioBuffer> {
+export async function nativeVoices(lang: string): Promise<NativeVoice[]> { if (!isNative()) return []; try { return (await Native.voices({ lang })).voices ?? []; } catch { return []; } }
+
+export async function nativeSpeak(text: string, lang: string, rate = 1, pitch = 1, voice = ''): Promise<AudioBuffer> {
   if (!isNative()) throw new Error('La voz nativa solo existe en la app Android.');
-  const r = await Native.synthesize({ text, lang: ttsLang(lang), rate });
+  const r = await Native.synthesize({ text, lang: ttsLang(lang), rate, pitch, voice });
   const bin = atob(r.base64); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
   const ctx = newAudioContext();
   try { return await ctx.decodeAudioData(u8.buffer); } finally { ctx.close(); }
