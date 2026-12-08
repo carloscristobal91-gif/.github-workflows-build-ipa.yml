@@ -1,3 +1,4 @@
+import { newAudioContext } from './caps';
 // Pistas de música procedurales (sin copyright, sin descargas) + mezcla con auto-ducking vía Web Audio.
 export interface Track { id: string; name: string; bpm: number; notes: number[]; wave: OscillatorType; mood: string }
 export const TRACKS: Track[] = [
@@ -37,7 +38,7 @@ export interface MixHandle { stream: MediaStream; start: () => void; stop: () =>
 
 /** Mezcla música + locuciones con auto-ducking programado (baja la música mientras habla la voz). */
 export function buildMix(music: AudioBuffer | null, voices: VoiceClip[], opts: { duck: boolean; duckLevel: number; musicVol: number; total: number }): MixHandle {
-  const ctx = new AudioContext(); const dest = ctx.createMediaStreamDestination();
+  const ctx = newAudioContext(); const dest = ctx.createMediaStreamDestination();
   const mg = ctx.createGain(); mg.gain.value = opts.musicVol; mg.connect(dest);
   let src: AudioBufferSourceNode | null = null; const voiceSrc: AudioBufferSourceNode[] = [];
   return {
@@ -61,7 +62,7 @@ export function buildMix(music: AudioBuffer | null, voices: VoiceClip[], opts: {
 }
 
 export async function decode(blob: Blob): Promise<AudioBuffer> {
-  const ctx = new AudioContext(); const b = await ctx.decodeAudioData(await blob.arrayBuffer()); ctx.close(); return b;
+  const ctx = newAudioContext(); const b = await ctx.decodeAudioData(await blob.arrayBuffer()); ctx.close(); return b;
 }
 
 /** Detecta tramos con voz (RMS por ventanas). Devuelve segmentos [inicio, fin] a conservar. */
@@ -79,4 +80,22 @@ export async function speechSegments(blob: Blob, thresholdDb = -38, minSilence =
   const merged: [number, number][] = [];
   for (const s of segs) { const p = merged[merged.length - 1]; if (p && s[0] - p[1] < 0.05) p[1] = s[1]; else merged.push([...s]); }
   return { segs: merged, duration: buf.duration };
+}
+
+/** Locución sintética de prueba (Web Audio): sílabas con formantes, una por palabra aprox. Sirve cuando no hay TTS en el dispositivo. */
+export async function synthVoice(text: string, rate = 1): Promise<AudioBuffer> {
+  const words = text.split(/\s+/).filter(Boolean); const per = 0.3 / Math.max(0.5, rate), total = Math.max(1, words.length * per + 0.4), sr = 44100;
+  const ctx = new OfflineAudioContext(1, Math.ceil(sr * total), sr);
+  words.forEach((w, i) => {
+    let h = 0; for (const ch of w) h = (h * 31 + ch.charCodeAt(0)) % 997;
+    const syl = Math.min(3, Math.max(1, Math.round(w.length / 3))), t0 = 0.1 + i * per, d = (per * 0.85) / syl;
+    for (let s = 0; s < syl; s++) {
+      const t = t0 + s * d, f0 = 105 + (h % 55) + (i % 3) * 12 - s * 6;
+      const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f0, t); o.frequency.linearRampToValueAtTime(f0 * 0.92, t + d);
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 450 + ((h + s * 130) % 900); bp.Q.value = 3.5;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.9, t + d * 0.2); g.gain.exponentialRampToValueAtTime(0.0001, t + d * 0.95);
+      o.connect(bp); bp.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + d);
+    }
+  });
+  return ctx.startRendering();
 }

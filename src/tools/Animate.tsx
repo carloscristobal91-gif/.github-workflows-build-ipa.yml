@@ -1,3 +1,4 @@
+import { canRecord, recordError } from '../lib/caps';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Upload, Dna, Sparkles, Download, Loader2, Film, Cloud, Check, Library } from 'lucide-react';
 import { useApp } from '../store';
@@ -86,6 +87,7 @@ export default function Animate({ active }: { active: boolean }) {
   };
 
   const render = async (): Promise<string> => {
+    if (!canRecord()) { app.toast(recordError()); return recordError(); }
     for (let i = 0; i < 30 && !cvRef.current; i++) await new Promise((r) => setTimeout(r, 100));
     const cv = cvRef.current; if (!cv) return 'Abre la pestaña Animate'; app.play(null); rendering.current = true; setProg(0); app.setBusy('animate', true);
     const v = vid.current; const dur = v ? Math.min(60, v.duration || 8) : 6;

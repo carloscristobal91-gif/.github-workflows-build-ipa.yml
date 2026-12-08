@@ -1,3 +1,4 @@
+import { canRecord, recordError } from '../lib/caps';
 import { useEffect, useRef, useState } from 'react';
 import { Wand2, Video, Loader2, Copy, RotateCcw, Box, Code2, Square } from 'lucide-react';
 import { useApp } from '../store';
@@ -8,6 +9,7 @@ import { hasLLM } from '../lib/settings';
 import { startRecording, runFor } from '../lib/recorder';
 import { ASPECTS, type Aspect } from '../types';
 import { registerAgent } from '../lib/agents';
+import { copyText } from '../lib/caps';
 
 const SKIES = [['studio', 'Estudio'], ['sunset', 'Atardecer'], ['night', 'Noche'], ['day', 'Día'], ['neon', 'Neón']] as const;
 const CAMS = [['orbit', 'Órbita'], ['dolly', 'Dolly'], ['crane', 'Grúa'], ['static', 'Fija']] as const;
@@ -54,6 +56,7 @@ export default function Studio3D({ active }: { active: boolean }) {
     } finally { setBusy(false); }
   };
   const record = async (seconds = secs): Promise<string> => {
+    if (!canRecord()) { app.toast(recordError()); return recordError(); }
     for (let i = 0; i < 30 && !(cvRef.current && eng.current); i++) await new Promise((r) => setTimeout(r, 100));
     const c = cvRef.current; const e = eng.current; if (!c || !e) { app.toast('Abre la pestaña Estudio 3D'); return 'Visor no disponible'; }
     app.play(null); e.resetCamera(); setProg(0); app.setBusy('studio3d', true);
@@ -98,7 +101,7 @@ export default function Studio3D({ active }: { active: boolean }) {
       <div className="space-y-3 pb-24">
         <Accordion title="Código de escena (Three.js)" icon={<Code2 size={17} />}>
           <Code>{code || '// genera una escena'}</Code>
-          <Btn variant="ghost" className="w-full mt-2" onClick={() => { navigator.clipboard?.writeText(code); app.toast('Código copiado'); }}><Copy size={16} /> Copiar código</Btn>
+          <Btn variant="ghost" className="w-full mt-2" onClick={async () => app.toast((await copyText(code)) ? 'Código copiado' : 'No se pudo copiar')}><Copy size={16} /> Copiar código</Btn>
         </Accordion>
         <Accordion title="Especificación JSON de la escena" icon={<Box size={17} />}><Code>{JSON.stringify(spec, null, 2)}</Code></Accordion>
       </div>

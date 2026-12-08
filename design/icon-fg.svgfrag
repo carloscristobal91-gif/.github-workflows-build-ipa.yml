@@ -1,0 +1,8 @@
+<defs>
+  <linearGradient id="g" x1="22" y1="30" x2="86" y2="78" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#8B5CF6"/><stop offset="1" stop-color="#22D3EE"/></linearGradient>
+  <linearGradient id="sp" x1="70" y1="18" x2="86" y2="40" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#67E8F9"/></linearGradient>
+</defs>
+<rect x="25" y="33" width="58" height="42" rx="10" fill="none" stroke="url(#g)" stroke-width="4.5"/>
+<path d="M47 44.5 L47 63.5 Q47 65.5 49 64.4 L65.5 55 Q67.3 54 65.5 53 L49 43.6 Q47 42.5 47 44.5 Z" fill="url(#g)"/>
+<path d="M79 17 C79.7 23.3 81.7 25.3 88 26 C81.7 26.7 79.7 28.7 79 35 C78.3 28.7 76.3 26.7 70 26 C76.3 25.3 78.3 23.3 79 17 Z" fill="url(#sp)"/>
+<path d="M30 80 C30.4 83.2 31.3 84.1 34.5 84.5 C31.3 84.9 30.4 85.8 30 89 C29.6 85.8 28.7 84.9 25.5 84.5 C28.7 84.1 29.6 83.2 30 80 Z" fill="#22D3EE" opacity=".9"/>

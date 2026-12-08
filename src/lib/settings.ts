@@ -22,7 +22,7 @@ const subs = new Set<() => void>();
 export const getSettings = () => cur;
 export function setSettings(p: Partial<Settings>) {
   cur = { ...cur, ...p };
-  localStorage.setItem(KEY, JSON.stringify(cur));
+  try { localStorage.setItem(KEY, JSON.stringify(cur)); } catch { /* almacenamiento no disponible */ }
   subs.forEach((f) => f());
 }
 export const useSettings = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, getSettings);

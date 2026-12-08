@@ -1,3 +1,4 @@
+import { canRecord, recordError } from '../lib/caps';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Mic, Wand2, Plus, Trash2, ChevronUp, ChevronDown, Play, Square, Download, Loader2, Pin, Sparkles, Film } from 'lucide-react';
 import { useApp } from '../store';
@@ -11,6 +12,7 @@ import { llmJSON } from '../lib/apiClient';
 import { runFor, startRecording, pickMime } from '../lib/recorder';
 import { dbGet, dbPut } from '../lib/db';
 import { registerAgent } from '../lib/agents';
+import { dictate as dictateSafe } from '../lib/caps';
 
 function BlockThumb({ b }: { b: Block }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -83,6 +85,7 @@ export default function Hyperframes({ active }: { active: boolean }) {
   const patch = (i: number, p: Partial<Scene>) => setScenes((s) => s.map((x, k) => (k === i ? { ...x, ...p } : x)));
 
   const exportVideo = async (): Promise<string> => {
+    if (!canRecord()) { app.toast(recordError()); return recordError(); }
     const sc = scenesRef.current; if (!sc.length) { app.toast('No hay escenas que exportar'); return 'Sin escenas'; }
     if (!cvRef.current) { app.setTab('hyperframes'); for (let i = 0; i < 30 && !cvRef.current; i++) await new Promise((r) => setTimeout(r, 100)); }
     const cv = cvRef.current; if (!cv) { app.toast('Abre la pestaña para exportar'); return 'Lienzo no disponible'; }
@@ -99,11 +102,8 @@ export default function Hyperframes({ active }: { active: boolean }) {
   useEffect(() => { registerAgent('hyperframes', { generate: (a) => genRef.current(a.prompt, a.aspect), export: async () => { await new Promise((r) => setTimeout(r, 400)); return expRef.current(); } }); }, []);
 
   const dictate = () => {
-    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SR) return app.toast('Tu navegador no soporta dictado; usa el micrófono del teclado');
-    const r = new SR(); r.lang = navigator.language || 'es-ES'; r.interimResults = false; setListening(true);
-    r.onresult = (e: any) => setPrompt((p) => (p ? p + ' ' : '') + e.results[0][0].transcript);
-    r.onend = () => setListening(false); r.onerror = () => setListening(false); r.start();
+    setListening(true);
+    if (!dictateSafe((t) => setPrompt((p) => (p ? p + ' ' : '') + t), () => setListening(false))) { setListening(false); app.toast('Dictado no disponible en este dispositivo; usa el micrófono del teclado'); }
   };
 
   return (

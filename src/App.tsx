@@ -10,10 +10,13 @@ import Animate from './tools/Animate';
 import FFmpegSkill from './tools/FFmpegSkill';
 import Studio3D from './tools/Studio3D';
 import Montage from './tools/Montage';
+import ErrorBoundary from './components/ErrorBoundary';
 import { useSettings } from './lib/settings';
 import type { ToolId } from './types';
 
 const TOOLS: [ToolId, typeof Hyperframes][] = [['hyperframes', Hyperframes], ['animate', Animate], ['ffmpeg', FFmpegSkill], ['studio3d', Studio3D], ['montage', Montage]];
+
+const NAMES: Record<ToolId, string> = { hyperframes: 'Hyperframes', animate: 'Animate', ffmpeg: 'FFmpeg Skill', studio3d: 'Estudio 3D', montage: 'Open Montage' };
 
 export default function App() {
   const app = useApp(); const s = useSettings();
@@ -30,7 +33,7 @@ export default function App() {
         </header>
         <Player />
         <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-ink-900 rounded-t-[26px] -mt-3 relative z-10 border-t border-white/10">
-          {TOOLS.map(([id, C]) => <section key={id} className={tab === id ? 'block' : 'hidden'}><C active={tab === id} /></section>)}
+          {TOOLS.map(([id, C]) => <section key={id} className={tab === id ? 'block' : 'hidden'}><ErrorBoundary name={NAMES[id]}><C active={tab === id} /></ErrorBoundary></section>)}
         </main>
 
         {lastResult && tab !== 'ffmpeg' && (
@@ -44,7 +47,7 @@ export default function App() {
         <button onClick={() => app.setChatOpen(true)} aria-label="Asistente" className="absolute right-4 bottom-[84px] z-40 w-[60px] h-[60px] rounded-full bg-gradient-to-br from-brand to-brand-hot grid place-items-center shadow-xl shadow-brand/40"><Sparkles size={26} /></button>
         <BottomNav />
         {toastMsg && <div className="absolute top-14 left-4 right-4 z-[70] bg-zinc-100 text-black text-sm font-semibold rounded-2xl px-4 py-3 shadow-2xl fade-enter text-center">{toastMsg}</div>}
-        <GallerySheet /><SettingsSheet /><ChatSheet />
+        <ErrorBoundary name="Galería"><GallerySheet /></ErrorBoundary><ErrorBoundary name="Ajustes"><SettingsSheet /></ErrorBoundary><ErrorBoundary name="Asistente"><ChatSheet /></ErrorBoundary>
       </div>
     </div>
   );

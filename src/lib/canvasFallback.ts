@@ -1,3 +1,4 @@
+import { newAudioContext } from './caps';
 // Respaldo cuando ffmpeg.wasm no puede cargarse: procesa con <video> + Canvas + WebAudio + MediaRecorder (tiempo real).
 import { startRecording } from './recorder';
 import { drawCaption } from './blockRender';
@@ -20,7 +21,7 @@ export async function canvasProcess(blob: Blob, o: CanvasOpts, onProgress?: (p: 
   let W = o.target?.w ?? sw, H = o.target?.h ?? sh;
   if (!o.target) { const k = Math.min(1, 1280 / Math.max(W, H)); W = Math.round((W * k) / 2) * 2; H = Math.round((H * k) / 2) * 2; }
   const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d')!;
-  const AC = new AudioContext(); let dest: MediaStreamAudioDestinationNode | null = null;
+  const AC = newAudioContext(); let dest: MediaStreamAudioDestinationNode | null = null;
   if (!o.mute) { try { dest = AC.createMediaStreamDestination(); const src = AC.createMediaElementSource(v); const gn = AC.createGain(); gn.gain.value = o.gain ?? 1; src.connect(gn); gn.connect(dest); } catch { /* sin audio */ } }
   v.muted = false; v.playbackRate = o.speed ?? 1;
   const rec = startRecording(c, 30, dest?.stream, o.bitrate ?? 5_000_000);

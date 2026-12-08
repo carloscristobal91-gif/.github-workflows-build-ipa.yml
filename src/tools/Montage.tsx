@@ -1,3 +1,4 @@
+import { canRecord, recordError } from '../lib/caps';
 import { useEffect, useRef, useState } from 'react';
 import { Rocket, FileText, Mic2, Music2, Film, Check, Loader2, Play, Square, Plus, Trash2, Share2, Scissors, Volume2, Wand2, Info } from 'lucide-react';
 import { useApp } from '../store';
@@ -8,7 +9,8 @@ import { catOf, type Block, type CatId } from '../lib/blocks';
 import { drawBlock } from '../lib/blockRender';
 import { drawCaption } from '../lib/blockRender';
 import { PALETTES } from '../lib/blocks';
-import { TRACKS, buildMix, decode, renderMusic, type VoiceClip } from '../lib/audio';
+import { TRACKS, buildMix, decode, renderMusic, synthVoice, type VoiceClip } from '../lib/audio';
+import { cancelSpeech, getVoices, hasTTS, hasWebAudio, newAudioContext, onVoices, speak } from '../lib/caps';
 import { elevenTTS, llmJSON, openaiTTS } from '../lib/apiClient';
 import { getSettings, hasLLM, useSettings } from '../lib/settings';
 import { runFor, shareOrDownload, startRecording } from '../lib/recorder';
@@ -38,7 +40,7 @@ export default function Montage({ active }: { active: boolean }) {
   const [aspect, setAspect] = useState<Aspect>('9:16');
   const [step, setStep] = useState(0);
   const [scenes, setScenes] = useState<MScene[]>([]);
-  const [engine, setEngine] = useState<'web' | 'openai' | 'eleven'>('web');
+  const [engine, setEngine] = useState<'web' | 'openai' | 'eleven' | 'tone'>(hasTTS() ? 'web' : 'tone');
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [lang, setLang] = useState('es');
   const [voiceURI, setVoiceURI] = useState('');
@@ -62,11 +64,11 @@ export default function Montage({ active }: { active: boolean }) {
   const cache = useRef<Record<string, AudioBuffer>>({}); const prevAC = useRef<AudioContext | null>(null);
 
   useEffect(() => {
-    const load = () => setVoices(speechSynthesis.getVoices()); load(); speechSynthesis.addEventListener?.('voiceschanged', load); return () => speechSynthesis.removeEventListener?.('voiceschanged', load);
+    const load = () => setVoices(getVoices()); load(); return onVoices(load);
   }, []);
   const vlist = voices.filter((v) => v.lang.toLowerCase().startsWith(lang));
   useEffect(() => { if (!vlist.find((v) => v.voiceURI === voiceURI)) setVoiceURI(vlist[0]?.voiceURI ?? ''); }, [lang, voices]); // eslint-disable-line
-  useEffect(() => { if (engine === 'openai' && !st.openaiKey) setEngine('web'); if (engine === 'eleven' && !st.elevenKey) setEngine('web'); }, [st, engine]);
+  useEffect(() => { if (engine === 'web' && !hasTTS()) setEngine('tone'); if (engine === 'openai' && !st.openaiKey) setEngine('web'); if (engine === 'eleven' && !st.elevenKey) setEngine('web'); }, [st, engine]);
 
   const palIdx = () => PAL_BY.find(([r]) => r.test(S.current.idea))?.[1] ?? 6;
   const frame = (g: CanvasRenderingContext2D, t: number, durs: number[], total: number) => {
@@ -103,23 +105,23 @@ export default function Montage({ active }: { active: boolean }) {
     } finally { setBusy(null); }
   };
 
-  const speakWeb = (text: string, onEnd?: () => void) => {
-    speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); const v = voices.find((x) => x.voiceURI === voiceURI); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = lang; u.rate = rate; u.onend = () => onEnd?.(); speechSynthesis.speak(u);
-  };
+  const speakWeb = (text: string, onEnd?: () => void) => speak(text, { voiceURI, lang, rate, onEnd });
   const ttsBlob = async (text: string) => (engine === 'openai' ? openaiTTS(text, oaVoice, rate) : elevenTTS(text));
   const previewVoice = async () => {
     const t = scenes[0]?.text || 'Hola, así sonará la voz en off de tu vídeo.';
-    if (engine === 'web') { if (!('speechSynthesis' in window)) return app.toast('Tu navegador no tiene síntesis de voz'); setPreviewing('voz'); speakWeb(t, () => setPreviewing(null)); return; }
+    if (engine === 'web') { if (!hasTTS()) { setEngine('tone'); return app.toast('Este dispositivo no tiene voz local; uso la pista sintetizada de prueba'); } setPreviewing('voz'); if (!speakWeb(t, () => setPreviewing(null))) setPreviewing(null); return; }
+    if (engine === 'tone') { setPreviewing('voz'); try { const b = await synthVoice(t, rate); const ac = newAudioContext(); const src = ac.createBufferSource(); src.buffer = b; src.connect(ac.destination); src.onended = () => { setPreviewing(null); ac.close(); }; src.start(); } catch (e: any) { app.toast('Audio: ' + e.message); setPreviewing(null); } return; }
     setPreviewing('voz'); try { const b = await ttsBlob(t); const a = new Audio(URL.createObjectURL(b)); a.onended = () => setPreviewing(null); await a.play(); } catch (e: any) { app.toast('TTS: ' + e.message); setPreviewing(null); }
   };
   const previewMusic = async (id: string) => {
     prevAC.current?.close(); prevAC.current = null; if (previewing === 'm' + id) return setPreviewing(null);
     setPreviewing('m' + id); const tr = TRACKS.find((t) => t.id === id)!; const buf = cache.current[id] ?? (cache.current[id] = await renderMusic(tr, 10));
-    const ac = new AudioContext(); prevAC.current = ac; const s = ac.createBufferSource(); s.buffer = buf; s.connect(ac.destination); s.onended = () => setPreviewing((p) => (p === 'm' + id ? null : p)); s.start();
+    const ac = newAudioContext(); prevAC.current = ac; const s = ac.createBufferSource(); s.buffer = buf; s.connect(ac.destination); s.onended = () => setPreviewing((p) => (p === 'm' + id ? null : p)); s.start();
   };
-  useEffect(() => () => { prevAC.current?.close(); speechSynthesis.cancel(); }, []);
+  useEffect(() => () => { prevAC.current?.close(); cancelSpeech(); }, []);
 
   const renderFinal = async (): Promise<string> => {
+    if (!canRecord()) { app.toast(recordError()); throw new Error(recordError()); }
     const sc = S.current.scenes; if (!sc.length) { app.toast('Primero crea el guion'); throw new Error('Sin guion'); }
     if (!cvRef.current) { app.setTab('montage'); for (let i = 0; i < 30 && !cvRef.current; i++) await new Promise((r) => setTimeout(r, 100)); }
     const cv = cvRef.current; if (!cv) { app.toast('Abre la pestaña Montage para renderizar'); throw new Error('Lienzo no disponible'); }
@@ -128,6 +130,7 @@ export default function Montage({ active }: { active: boolean }) {
       const clips: (AudioBuffer | null)[] = []; const durs: number[] = [];
       for (let i = 0; i < sc.length; i++) {
         if (engine === 'web') { clips.push(null); durs.push(estDur(sc[i], rate)); }
+        else if (engine === 'tone') { const b = await synthVoice(sc[i].text, rate); clips.push(b); durs.push(Math.max(2.4, b.duration + 0.8)); }
         else { setBusy(`Voz IA ${i + 1}/${sc.length}`); const b = await decode(await ttsBlob(sc[i].text)); clips.push(b); durs.push(Math.max(2.4, b.duration + 0.8)); }
         setProg((i + 1) / sc.length * 0.25);
       }
@@ -139,11 +142,11 @@ export default function Montage({ active }: { active: boolean }) {
       const g = cv.getContext('2d')!; setBusy('Grabando vídeo final…');
       const rec = startRecording(cv, 30, mix.stream, 6_000_000); mix.start();
       const timers: number[] = [];
-      if (engine === 'web' && speakLive && 'speechSynthesis' in window) sc.forEach((s, i) => timers.push(window.setTimeout(() => speakWeb(s.text), (starts[i] + 0.25) * 1000)));
+      if (engine === 'web' && speakLive && hasTTS()) sc.forEach((s, i) => timers.push(window.setTimeout(() => speakWeb(s.text), (starts[i] + 0.25) * 1000)));
       await runFor(total + 0.3, (t) => frame(g, Math.min(t, total - 0.001), durs, total), (p) => setProg(0.25 + p * 0.72), stopFlag.current);
-      timers.forEach(clearTimeout); speechSynthesis.cancel(); const blob = await rec.stop(); mix.stop();
+      timers.forEach(clearTimeout); cancelSpeech(); const blob = await rec.stop(); mix.stop();
       const it = await app.addVideo({ blob, name: `Montage · ${S.current.idea.slice(0, 30) || 'vídeo'}`, source: 'montage', duration: total });
-      setResult(it); app.play(it); setProg(1); app.toast('🎬 Vídeo final listo'); return `Vídeo final "${it.name}" de ${total.toFixed(0)} s${engine === 'web' ? ' (voz del sistema solo en directo, no incrustada)' : ' con voz IA y música con auto-ducking'}`;
+      setResult(it); app.play(it); setProg(1); app.toast('🎬 Vídeo final listo'); return `Vídeo final "${it.name}" de ${total.toFixed(0)} s${engine === 'web' ? ' (voz del sistema solo en directo, no incrustada)' : engine === 'tone' ? ' con voz sintetizada de prueba y auto-ducking' : ' con voz IA y música con auto-ducking'}`;
     } finally { rendering.current = false; setBusy(null); setProg(null); app.setBusy('montage', false); }
   };
   const autopilot = async (text = idea): Promise<string> => {
@@ -195,9 +198,10 @@ export default function Montage({ active }: { active: boolean }) {
       </div>
 
       <div>
-        <Header i={1} icon={Mic2} title="Voz en off" sub={engine === 'web' ? 'Voz nativa del móvil (gratis)' : engine === 'openai' ? 'OpenAI TTS' : 'ElevenLabs'} />
+        <Header i={1} icon={Mic2} title="Voz en off" sub={engine === 'web' ? 'Voz nativa del móvil (gratis)' : engine === 'tone' ? 'Pista sintetizada de prueba' : engine === 'openai' ? 'OpenAI TTS' : 'ElevenLabs'} />
         {step === 1 && rail(1, <>
-          <div><Label>Motor de voz</Label><div className="flex gap-2 overflow-x-auto"><Pill on={engine === 'web'} onClick={() => setEngine('web')}>Nativa (Web Speech)</Pill><Pill on={engine === 'openai'} onClick={() => (st.openaiKey ? setEngine('openai') : app.toast('Añade tu clave OpenAI en Ajustes'))}>OpenAI TTS</Pill><Pill on={engine === 'eleven'} onClick={() => (st.elevenKey ? setEngine('eleven') : app.toast('Añade tu clave ElevenLabs en Ajustes'))}>ElevenLabs</Pill></div></div>
+          <div><Label>Motor de voz</Label><div className="flex gap-2 overflow-x-auto"><Pill on={engine === 'web'} onClick={() => (hasTTS() ? setEngine('web') : app.toast('La voz local no está disponible en este dispositivo'))}>Nativa (Web Speech){!hasTTS() && ' ✕'}</Pill><Pill on={engine === 'tone'} onClick={() => setEngine('tone')}>Tono de prueba</Pill><Pill on={engine === 'openai'} onClick={() => (st.openaiKey ? setEngine('openai') : app.toast('Añade tu clave OpenAI en Ajustes'))}>OpenAI TTS</Pill><Pill on={engine === 'eleven'} onClick={() => (st.elevenKey ? setEngine('eleven') : app.toast('Añade tu clave ElevenLabs en Ajustes'))}>ElevenLabs</Pill></div></div>
+          {!hasTTS() && <div className="flex gap-2 text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3"><Info size={16} className="shrink-0 mt-0.5" /><span><b>La voz local del navegador no está disponible en este dispositivo</b> (Android WebView no incluye <code>speechSynthesis</code>). Opciones: añade tu clave de <b>OpenAI TTS</b> o <b>ElevenLabs</b> en Ajustes (⚙) para una voz real incrustada en el vídeo, o usa el <b>Tono de prueba</b> (locución sintetizada con Web Audio) para comprobar el montaje y el auto-ducking.{!hasWebAudio() && ' Además Web Audio tampoco está disponible: el vídeo saldrá sin audio.'}</span></div>}
           <div><Label>Idioma</Label><div className="flex gap-2 overflow-x-auto">{[['es', 'Español'], ['en', 'English'], ['pt', 'Português'], ['fr', 'Français']].map(([k, l]) => <Pill key={k} on={lang === k} onClick={() => setLang(k)}>{l}</Pill>)}</div></div>
           {engine === 'web' && (<div><Label>Voz del dispositivo</Label>{vlist.length ? <select value={voiceURI} onChange={(e) => setVoiceURI(e.target.value)} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 outline-none">{vlist.map((v) => <option key={v.voiceURI} value={v.voiceURI}>{v.name} ({v.lang})</option>)}</select> : <p className="text-xs text-zinc-500">No hay voces para este idioma en tu dispositivo.</p>}</div>)}
           {engine === 'openai' && (<div><Label>Voz</Label><div className="flex gap-2 overflow-x-auto">{['alloy', 'nova', 'onyx', 'shimmer', 'echo', 'fable'].map((v) => <Pill key={v} on={oaVoice === v} onClick={() => setOaVoice(v)}>{v}</Pill>)}</div></div>)}

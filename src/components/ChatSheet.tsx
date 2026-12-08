@@ -5,6 +5,7 @@ import { useApp } from '../store';
 import { planIntent, type Action } from '../lib/orchestrator';
 import { callAgent } from '../lib/agents';
 import { hasLLM } from '../lib/settings';
+import { dictate as dictateSafe } from '../lib/caps';
 import type { ToolId } from '../types';
 
 interface Msg { id: number; role: 'user' | 'bot' | 'tool'; text: string; status?: 'run' | 'ok' | 'err'; action?: Action }
@@ -40,10 +41,7 @@ export default function ChatSheet() {
       if (plan.actions.length) { setChatOpen(true); add({ role: 'bot', text: 'Listo. Encontrarás los resultados en la Galería y en el reproductor.' }); }
     } finally { setBusy(false); }
   };
-  const dictate = () => {
-    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition; if (!SR) return app.toast('Dictado no soportado en este navegador');
-    const r = new SR(); r.lang = navigator.language || 'es-ES'; r.onresult = (e: any) => setText(e.results[0][0].transcript); r.start();
-  };
+  const dictate = () => { if (!dictateSafe((t) => setText(t))) app.toast('Dictado no disponible en este dispositivo; usa el micrófono del teclado'); };
   return (
     <BottomSheet open={chatOpen} onClose={() => setChatOpen(false)} title="Asistente orquestador" tall>
       <div className="flex flex-col min-h-full">

@@ -1,6 +1,8 @@
+import { canRecord, recordError, canShareFiles } from './caps';
 export function pickMime(): { mime: string; ext: string } {
+  if (!canRecord()) return { mime: '', ext: 'webm' };
   const c = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
-  for (const m of c) if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) return { mime: m, ext: m.includes('mp4') ? 'mp4' : 'webm' };
+  for (const m of c) { let ok = false; try { ok = MediaRecorder.isTypeSupported(m); } catch { /* */ } if (ok) return { mime: m, ext: m.includes('mp4') ? 'mp4' : 'webm' }; }
   return { mime: '', ext: 'webm' };
 }
 
@@ -8,6 +10,7 @@ export interface Rec { stop: () => Promise<Blob>; mime: string }
 
 /** Graba un canvas (y opcionalmente pistas de audio) en tiempo real con MediaRecorder. */
 export function startRecording(canvas: HTMLCanvasElement, fps = 30, audio?: MediaStream | null, vbps = 6_000_000): Rec {
+  if (!canRecord()) throw new Error(recordError());
   const { mime } = pickMime();
   const stream = (canvas as any).captureStream(fps) as MediaStream;
   audio?.getAudioTracks().forEach((t) => stream.addTrack(t));
@@ -81,7 +84,7 @@ export function download(blob: Blob, name: string) {
 export async function shareOrDownload(blob: Blob, name: string): Promise<'shared' | 'downloaded'> {
   if (await nativeShare(blob, name)) return 'shared';
   const f = new File([blob], name, { type: blob.type });
-  if (navigator.canShare?.({ files: [f] })) {
+  if (canShareFiles(f)) {
     try { await navigator.share({ files: [f], title: name }); return 'shared'; } catch (e: any) { if (e?.name === 'AbortError') return 'shared'; }
   }
   download(blob, name);
