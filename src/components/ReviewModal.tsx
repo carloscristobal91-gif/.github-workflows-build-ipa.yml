@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Scissors, Undo2, Loader2, Save, AlertTriangle, Volume2, VolumeX } from 'lucide-react';
+import { Check, Scissors, Undo2, Loader2, Save, Share2, AlertTriangle, Volume2, VolumeX } from 'lucide-react';
 import { useApp } from '../store';
 import { Btn, fmtTime } from './ui';
 import SafeVideo from './SafeVideo';
-import { saveToGallery, shareNative, type SaveResult } from '../lib/native';
+import { saveToGallery, shareNative, stampName, type SaveResult } from '../lib/native';
 import { explainError, logAdd } from '../lib/log';
 import { mediaDuration } from '../lib/recorder';
 import { ext } from '../types';
@@ -18,7 +18,7 @@ export default function ReviewModal() {
   const [busy, setBusy] = useState(false); const [done, setDone] = useState<SaveResult | null>(null); const [err, setErr] = useState<ReturnType<typeof explainError> | null>(null);
   useEffect(() => {
     if (!review) return; setDone(null); setErr(null); setBusy(false); setDim(null); setDur(review.duration ?? 0);
-    setName(review.name.replace(/[^\p{L}\p{N}\-_ ]+/gu, '').trim().replace(/\s+/g, '_').slice(0, 60) || 'video');
+    setName(review.kind === 'video' ? stampName() : review.name.replace(/[^\p{L}\p{N}\-_ ]+/gu, '').trim().replace(/\s+/g, '_').slice(0, 60) || 'archivo');
     if (review.kind === 'video') void mediaDuration(review.blob).then((d) => d && setDur(d));
   }, [review]);
   if (!review) return null;
@@ -30,8 +30,14 @@ export default function ReviewModal() {
     setBusy(true); setErr(null);
     try {
       const r = isVideo ? await saveToGallery(review.blob, fileName, 'user-click') : ((await shareNative(review.blob, fileName)) ? ({ via: 'share', where: 'menú de compartir' } as SaveResult) : await saveToGallery(review.blob, fileName, 'user-click'));
-      setDone(r); setPhase('export', { saved: true, fileName: name }, false); markDone('export'); toast(r.via === 'gallery' ? '✅ Guardado en la galería' : r.via === 'share' ? 'Elige dónde guardarlo en el menú' : '✅ Descargado');
+      setDone(r); setPhase('export', { saved: true, fileName: name }, false); markDone('export'); toast(r.via === 'gallery' ? `✅ Guardado en Galería: ${r.where}` : 'Elige dónde guardarlo en el menú');
     } catch (x: any) { const ex = explainError(x); logAdd('error', 'guardar', ex.title + ' · ' + ex.detail); setErr(ex); } finally { setBusy(false); }
+  };
+  const share = async (ev: React.MouseEvent) => {
+    if (!ev.isTrusted) return; // solo por toque real del usuario
+    setBusy(true); setErr(null);
+    try { if (!(await shareNative(review.blob, fileName))) throw new Error('Compartir solo está disponible en la app de Android'); }
+    catch (x: any) { const ex = explainError(x); logAdd('error', 'guardar', ex.title + ' · ' + ex.detail); setErr(ex); } finally { setBusy(false); }
   };
   return (
     <div className="absolute inset-0 z-[90] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center fade-enter" role="dialog" aria-modal="true" aria-label="Revisión y confirmación">
@@ -63,13 +69,15 @@ export default function ReviewModal() {
         {err && <div className="rounded-2xl border border-red-500/40 bg-red-500/10 p-3 text-sm space-y-1"><div className="font-bold text-red-300 flex gap-2"><AlertTriangle size={16} className="mt-0.5 shrink-0" />{err.title}</div><div className="text-xs text-zinc-300">{err.fix}</div><div className="text-[11px] text-zinc-500 break-all">{err.detail}</div></div>}
         {done ? (
           <div className="space-y-3">
-            <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm"><div className="font-bold text-emerald-300 flex gap-2 items-center"><Check size={18} /> {done.via === 'gallery' ? 'Vídeo guardado en tu galería' : done.via === 'share' ? 'Menú de compartir abierto' : 'Descarga iniciada'}</div>
-              <div className="text-xs text-zinc-300 mt-1">{done.via === 'gallery' ? `Ruta: ${done.where}. Ya puedes verlo en la app Galería/Fotos.` : done.note ?? done.where}</div></div>
+            <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm"><div className="font-bold text-emerald-300 flex gap-2 items-center"><Check size={18} /> {done.via === 'gallery' ? 'Guardado en Galería' : 'Menú de compartir abierto'}</div>
+              <div className="text-xs text-zinc-300 mt-1">{done.via === 'gallery' ? `${done.where} · Ya puedes verlo en la app Galería/Fotos.` : done.note ?? done.where}</div></div>
+            <Btn variant="soft" className="w-full min-h-[52px]" onClick={share} disabled={busy}><Share2 size={18} /> Compartir vídeo</Btn>
             <Btn variant="primary" className="w-full min-h-[52px]" onClick={closeReview}>Editar o crear otro</Btn>
           </div>
         ) : (
           <div className="space-y-2">
             <Btn variant="hot" className="w-full min-h-[56px] text-base" onClick={save} disabled={busy}>{busy ? <Loader2 className="animate-spin" size={19} /> : <Save size={19} />} Guardar en galería</Btn>
+            <Btn variant="soft" className="w-full min-h-[52px]" onClick={share} disabled={busy}><Share2 size={18} /> Compartir vídeo</Btn>
             <Btn variant="ghost" className="w-full min-h-[52px]" onClick={closeReview} disabled={busy}><Undo2 size={18} /> Editar o crear otro</Btn>
             <p className="text-[11px] text-zinc-500 text-center">Nada se guarda en tu teléfono hasta que pulses «Guardar en galería».</p>
           </div>

@@ -278,13 +278,15 @@ function headline(g: CanvasRenderingContext2D, t: number, title: string, x: numb
   let hi = -1, best = 0; words.forEach((wd, i) => { const l = wd.replace(/[^\p{L}\p{N}%€$+]/gu, '').length; if (l >= 4 && l > best) { best = l; hi = i; } }); if (hi < 0) hi = words.length - 1;
   let n = 0; const lh = fs * 1.3, sp = g.measureText(' ').width + fs * 0.22;
   lines.forEach((ln, li) => {
-    const lw = ln.reduce((a, wd) => a + g.measureText(wd).width, 0) + sp * (ln.length - 1); let cx = align === 'center' ? x - lw / 2 : x;
+    const padX = fs * 0.28, li0 = n; // la palabra resaltada (píldora) reserva su relleno a ambos lados para no pegarse a las vecinas
+    const lw = ln.reduce((a, wd, j) => a + g.measureText(wd).width + (li0 + j === hi ? padX * 2 : 0), 0) + sp * (ln.length - 1); let cx = align === 'center' ? x - lw / 2 : x;
     ln.forEach((wd) => {
+      if (n === hi) cx += padX;
       const idx = n++, k = spring(clamp((t - 0.08 - idx * 0.09) / 0.55)), ww = g.measureText(wd).width, cy = y + li * lh;
       g.save(); g.globalAlpha = clamp(k * 1.5); g.translate(cx + ww / 2, cy + (1 - k) * fs * 0.7); g.scale(0.82 + 0.18 * k, 0.82 + 0.18 * k); g.textAlign = 'center';
       if (idx === hi) { const padX = fs * 0.28, ph = fs * 1.02; g.shadowColor = 'rgba(0,0,0,0.35)'; g.shadowBlur = 16; g.shadowOffsetY = 6; g.fillStyle = pal.acc; rr(g, -ww / 2 - padX, -ph / 2, ww + padX * 2, ph, fs * 0.3); g.fill(); g.shadowColor = 'transparent'; g.fillStyle = '#0a0a14'; g.fillText(wd, 0, 2); }
       else { g.shadowColor = 'rgba(0,0,0,0.45)'; g.shadowBlur = 12; g.shadowOffsetY = 4; g.fillStyle = pal.txt; g.fillText(wd, 0, 2); }
-      g.restore(); cx += ww + sp;
+      g.restore(); cx += ww + sp + (idx === hi ? padX : 0);
     });
   });
   return lines.length * lh;
@@ -309,7 +311,9 @@ export function drawMotionScene(g: CanvasRenderingContext2D, w: number, h: numbe
   const cst: CharStyle = isStyle(s.cstyle) ? s.cstyle : styleFor(`${s.title} ${s.text ?? ''} ${s.kw ?? ''}`);
   const speak = s.text && t > 0.35 && t < d - 0.25 ? 1 : 0;
   const side = portrait ? Math.min(w * 0.42, h * 0.23) : Math.min(h * 0.4, w * 0.2), sc = side / 200;
-  const ax = portrait ? w * 0.75 : w * 0.9 - side / 2, ay = portrait ? h * 0.42 : h * 0.3;
+  // Cajas sin solape: personaje (columna izquierda), tarjeta/ilustración (derecha arriba) y objeto flotante (derecha abajo)
+  const ax = portrait ? w * 0.76 : w * 0.86, ay = portrait ? h * 0.40 : h * 0.3;
+  const propBox: [number, number, number] = portrait ? [w * 0.77, h * 0.585, Math.min(w * 0.3, h * 0.15)] : [w * 0.86, h * 0.68, Math.min(h * 0.3, w * 0.16)];
   if (pose !== 'dialogue') { g.save(); g.globalAlpha = 0.95; g.translate(ax - side / 2, ay - side / 2); g.scale(sc, sc); g.lineCap = 'round'; art(g, a, t, o.pal); g.restore(); }
   // personajes editoriales
   const CH = portrait ? Math.min(h * 0.48, w * 0.72) : h * 0.7, feet = portrait ? h * 0.73 : h * 0.92;
@@ -319,7 +323,7 @@ export function drawMotionScene(g: CanvasRenderingContext2D, w: number, h: numbe
     drawCharacter(g, x2, feet, CH2, t, 'dialogue', { pal: o.pal, speak: speak && !who ? 1 : 0, prop: 'none', style: cst === 'casual' ? 'hoodie' : 'casual', variant: o.idx + 2, mirror: true, delay: 0.25, alt: true, bubble: !who ? '¡No me digas!' : null });
     if (prop !== 'none') drawProp(g, prop, (x1 + x2) / 2, feet - CH2 * 0.62 + Math.sin(t * 2) * CH2 * 0.02, CH2 * 0.42, t, o.pal, false);
   } else {
-    drawCharacter(g, portrait ? w * 0.3 : w * 0.7, feet, CH, t, pose, { pal: o.pal, speak, prop, style: cst, variant: o.idx, bubble: BUBBLE[pose], thought: pose === 'intrigued' });
+    drawCharacter(g, portrait ? w * 0.28 : w * 0.58, feet, CH, t, pose, { pal: o.pal, speak, prop, propAt: propBox, style: cst, variant: o.idx, bubble: BUBBLE[pose], thought: pose === 'intrigued' });
   }
   const fs = (portrait ? 84 : 72) * u * (s.title.length > 34 ? 0.82 : 1);
   if (portrait) { const hh = headline(g, t, s.title, w / 2, w * 0.86, h * 0.11 + fs * 0.5, fs, o.pal, 'center'); pill(g, t, s.sub ?? '', w / 2, h * 0.11 + fs * 0.5 + hh + fs * 0.45, 34 * u, 0.6, w * 0.8); }

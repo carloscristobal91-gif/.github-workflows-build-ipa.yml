@@ -43,7 +43,7 @@ const RIG: Record<Pose, Rig> = {
 const SKIN = ['#f1c7a3', '#d9a27a', '#a96f48', '#7b4c31'];
 const HAIR = ['#2b2118', '#5a3a22', '#b5651d', '#1b1b22', '#8a8a92'];
 
-export interface CharOpts { pal: Palette; speak: number; prop: Prop; style?: CharStyle; variant?: number; mirror?: boolean; delay?: number; bubble?: string | null; thought?: boolean; alt?: boolean }
+export interface CharOpts { pal: Palette; speak: number; prop: Prop; style?: CharStyle; variant?: number; mirror?: boolean; delay?: number; bubble?: string | null; thought?: boolean; alt?: boolean; propAt?: [number, number, number] }
 
 /** Dibuja un personaje con los pies en (cx, feetY) y altura total H. t = segundos desde el inicio de la escena. */
 export function drawCharacter(g: CanvasRenderingContext2D, cx: number, feetY: number, H: number, t: number, pose: Pose, o: CharOpts) {
@@ -153,7 +153,7 @@ export function drawCharacter(g: CanvasRenderingContext2D, cx: number, feetY: nu
   g.restore();
   const hxW = cx + (hx + shake * H) * sx, hyW = feetY - bounce * H + hy - hrv;
   if (pose === 'action') speedLines(g, cx - sx * H * 0.24, feetY - H * 0.5, H, tt, o.pal, sx);
-  if (o.prop !== 'none' && !HELD.has(o.prop)) drawProp(g, o.prop, cx + sx * H * 0.5, feetY - H * 0.8 + Math.sin(tt * 2.2) * H * 0.02, H * 0.34, tt, o.pal, false);
+  if (o.prop !== 'none' && !HELD.has(o.prop)) { const [px, py, ps] = o.propAt ?? [cx + sx * H * 0.5, feetY - H * 0.8, H * 0.34]; drawProp(g, o.prop, px, py + Math.sin(tt * 2.2) * ps * 0.06, ps, tt, o.pal, false); }
   if (o.bubble) bubble(g, hxW + sx * hr * 1.0, hyW + hrv * 0.2, H, tt, o.bubble, o.pal, !!o.thought, sx, o.speak > 0);
 }
 

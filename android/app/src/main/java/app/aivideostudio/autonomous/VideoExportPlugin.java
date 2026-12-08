@@ -2,6 +2,8 @@ package app.aivideostudio.autonomous;
 
 import android.content.ContentResolver;
 import android.content.ContentValues;
+import android.content.Intent;
+import androidx.core.content.FileProvider;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -18,9 +20,9 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 
-/** Guarda un vídeo (ya escrito en la caché de la app) en la galería de Android mediante MediaStore (Android 10+ sin permisos). */
-@CapacitorPlugin(name = "MediaSaver")
-public class MediaSaverPlugin extends Plugin {
+/** Exportación de vídeo: guarda en la galería (MediaStore.Video, Movies/AI Video Studio) y comparte con ACTION_SEND. Solo se invoca por toque del usuario. */
+@CapacitorPlugin(name = "VideoExport")
+public class VideoExportPlugin extends Plugin {
 
     @PluginMethod
     public void saveVideo(final PluginCall call) {
@@ -66,5 +68,34 @@ public class MediaSaverPlugin extends Plugin {
                 call.reject(e.getClass().getSimpleName() + ": " + e.getMessage(), "denied");
             }
         }).start();
+    }
+
+    /** Abre el selector nativo de Android (ACTION_SEND, video/*) con el archivo de la caché de la app (WhatsApp, Instagram, Drive…). */
+    @PluginMethod
+    public void shareVideo(final PluginCall call) {
+        final String path = call.getString("path");
+        final String name = call.getString("name", "video.mp4");
+        final String mime = call.getString("mime", "video/mp4");
+        if (path == null) { call.reject("Falta la ruta del archivo", "bad_args"); return; }
+        try {
+            String p = path.startsWith("file://") ? Uri.parse(path).getPath() : path;
+            File src = new File(p);
+            if (!src.exists()) { call.reject("El archivo temporal no existe", "missing"); return; }
+            // limpia exportaciones anteriores de la caché (el actual debe seguir existiendo mientras el destino lo lee)
+            File[] old = src.getParentFile() != null ? src.getParentFile().listFiles() : null;
+            if (old != null) for (File f : old) if (f.getName().startsWith("AI_Video_Studio_") && !f.equals(src)) f.delete();
+            Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", src);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType(mime.startsWith("video/") ? "video/*" : mime);
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.putExtra(Intent.EXTRA_SUBJECT, name);
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(send, "Compartir vídeo");
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(chooser);
+            JSObject r = new JSObject(); r.put("shared", true); call.resolve(r);
+        } catch (Exception e) {
+            call.reject(e.getClass().getSimpleName() + ": " + e.getMessage(), "share");
+        }
     }
 }

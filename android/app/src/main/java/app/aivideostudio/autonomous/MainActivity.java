@@ -6,7 +6,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        registerPlugin(MediaSaverPlugin.class);
+        registerPlugin(VideoExportPlugin.class);
         registerPlugin(NativeTtsPlugin.class);
         registerPlugin(NativeSpeechPlugin.class);
         super.onCreate(savedInstanceState);
