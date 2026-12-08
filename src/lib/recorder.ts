@@ -47,14 +47,19 @@ export function startRecording(canvas: HTMLCanvasElement, fps = 30, audio?: Medi
   logAdd('info', 'render', `Grabando ${mime || 'video/webm (por defecto)'} · ${canvas.width}×${canvas.height} · ${(bps / 1e6).toFixed(1)} Mbps · audio ${kind === 'mix' ? 'mezclado (voz+música)' : 'silencioso (sin pista)'}`, 'Local');
   return {
     mime: mime || 'video/webm', audio: kind,
+    /** Vaciado final: requestData() y stop(); el Blob solo se construye en onstop, cuando ya llegaron TODOS los ondataavailable. */
     stop: () => new Promise((res, rej) => {
-      rec!.onstop = () => {
-        closeSilent(); const type = (mime || 'video/webm').split(';')[0]; const b = new Blob(chunks, { type });
+      let finished = false;
+      const finish = () => {
+        if (finished) return; finished = true; closeSilent(); const type = (mime || 'video/webm').split(';')[0]; const b = new Blob(chunks, { type });
+        logAdd('info', 'render', `Grabación cerrada: ${chunks.length} trozos · ${(b.size / 1048576).toFixed(2)} MB`);
         if (!b.size) return rej(new ApiError('record', 'La grabación salió vacía' + (recErr ? ': ' + (recErr.message ?? recErr) : '')));
         res(b);
       };
+      rec!.onstop = finish;
       try { if (rec!.state === 'recording') rec!.requestData(); } catch { /* */ }
-      if (rec!.state !== 'inactive') rec!.stop(); else rec!.onstop?.(new Event('stop'));
+      if (rec!.state !== 'inactive') { try { rec!.stop(); } catch { finish(); } } else finish();
+      setTimeout(finish, 6000); // red de seguridad si el WebView no dispara onstop
     }),
   };
 }

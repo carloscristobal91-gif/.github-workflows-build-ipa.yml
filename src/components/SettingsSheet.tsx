@@ -74,6 +74,7 @@ export default function SettingsSheet() {
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div><Label>Modelo Gemini</Label><input value={s.geminiModel} onChange={(e) => setSettings({ geminiModel: e.target.value.trim() })} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 text-sm outline-none" /></div>
+          <div className="col-span-2"><Label>Modelo de voz Gemini (TTS)</Label><input value={s.geminiTtsModel} onChange={(e) => setSettings({ geminiTtsModel: e.target.value.trim() })} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 text-sm outline-none" /></div>
           <div><Label>Modelo OpenAI</Label><input value={s.openaiModel} onChange={(e) => setSettings({ openaiModel: e.target.value.trim() })} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 text-sm outline-none" /></div>
         </div>
         <div className="grid grid-cols-2 gap-3">

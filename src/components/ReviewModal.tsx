@@ -29,8 +29,8 @@ export default function ReviewModal() {
     if (!ev.isTrusted) { logAdd('warn', 'guardar', 'Se ignoró un intento de guardado que no vino de un toque del usuario'); return; } // nada guarda sin un toque real
     setBusy(true); setErr(null);
     try {
-      const r = isVideo ? await saveToGallery(review.blob, fileName, 'user-click') : ((await shareNative(review.blob, fileName)) ? ({ via: 'share', where: 'menú de compartir' } as SaveResult) : await saveToGallery(review.blob, fileName, 'user-click'));
-      setDone(r); setPhase('export', { saved: true, fileName: name }, false); markDone('export'); toast(r.via === 'gallery' ? `✅ Guardado en Galería: ${r.where}` : 'Elige dónde guardarlo en el menú');
+      const r = isVideo ? await saveToGallery(review.blob, fileName, 'user-click', dur) : ((await shareNative(review.blob, fileName)) ? ({ via: 'share', where: 'menú de compartir' } as SaveResult) : await saveToGallery(review.blob, fileName, 'user-click'));
+      setDone(r); setPhase('export', { saved: true, fileName: name }, false); markDone('export'); toast(r.via === 'gallery' ? `✅ Vídeo completo guardado en Galería: ${r.where}` : 'Elige dónde guardarlo en el menú');
     } catch (x: any) { const ex = explainError(x); logAdd('error', 'guardar', ex.title + ' · ' + ex.detail); setErr(ex); } finally { setBusy(false); }
   };
   const share = async (ev: React.MouseEvent) => {
@@ -69,7 +69,7 @@ export default function ReviewModal() {
         {err && <div className="rounded-2xl border border-red-500/40 bg-red-500/10 p-3 text-sm space-y-1"><div className="font-bold text-red-300 flex gap-2"><AlertTriangle size={16} className="mt-0.5 shrink-0" />{err.title}</div><div className="text-xs text-zinc-300">{err.fix}</div><div className="text-[11px] text-zinc-500 break-all">{err.detail}</div></div>}
         {done ? (
           <div className="space-y-3">
-            <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm"><div className="font-bold text-emerald-300 flex gap-2 items-center"><Check size={18} /> {done.via === 'gallery' ? 'Guardado en Galería' : 'Menú de compartir abierto'}</div>
+            <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm"><div className="font-bold text-emerald-300 flex gap-2 items-center"><Check size={18} /> {done.via === 'gallery' ? 'Vídeo completo guardado en Galería' : 'Menú de compartir abierto'}</div>
               <div className="text-xs text-zinc-300 mt-1">{done.via === 'gallery' ? `${done.where} · Ya puedes verlo en la app Galería/Fotos.` : done.note ?? done.where}</div></div>
             <Btn variant="soft" className="w-full min-h-[52px]" onClick={share} disabled={busy}><Share2 size={18} /> Compartir vídeo</Btn>
             <Btn variant="primary" className="w-full min-h-[52px]" onClick={closeReview}>Editar o crear otro</Btn>

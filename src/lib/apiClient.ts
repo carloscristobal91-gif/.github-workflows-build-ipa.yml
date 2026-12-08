@@ -139,9 +139,9 @@ async function elevenError(res: Response): Promise<string> {
   } catch { /* no es JSON */ }
   return raw.slice(0, 200) || res.statusText || 'sin mensaje';
 }
-/** Ajustes de voz expresiva: «dinámica» = stability 0,35 y algo más rápida; «pausada» = stability 0,50 y algo más lenta. */
+/** Ajustes de voz expresiva: «dinámica» = stability 0,26 / style 0,68 y algo más rápida; «pausada» = stability 0,42 / style 0,50 y algo más lenta. */
 export const elevenSettings = (delivery: 'dynamic' | 'calm' = 'dynamic', rate = 1) => ({
-  stability: delivery === 'calm' ? 0.5 : 0.35, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true,
+  stability: delivery === 'calm' ? 0.42 : 0.26, similarity_boost: 0.8, style: delivery === 'calm' ? 0.5 : 0.68, use_speaker_boost: true,
   speed: Math.min(1.08, Math.max(0.95, +(rate * (delivery === 'calm' ? 0.97 : 1.04)).toFixed(2))),
 });
 export interface ElevenOpts { previous_text?: string; next_text?: string; delivery?: 'dynamic' | 'calm'; rate?: number }
@@ -161,6 +161,44 @@ export async function elevenTTS(text: string, voiceId?: string, o: ElevenOpts = 
   } catch (e: any) { throw new ApiError('network', `ElevenLabs: sin conexión (${e?.message ?? e})`, undefined, 'ElevenLabs'); }
   if (!res.ok) { const m = await elevenError(res); logAdd('error', 'voz', `ElevenLabs HTTP ${res.status}: ${m} (voz ${voice})`, 'ElevenLabs'); throw new ApiError(httpKind(res.status), `ElevenLabs HTTP ${res.status}: ${m}`, res.status, 'ElevenLabs'); }
   return res.blob();
+}
+
+/** PCM 16-bit little-endian mono → archivo WAV (para decodeAudioData / <audio>). La duración real sale del propio audio. */
+export function pcmToWav(pcm: Uint8Array, rate = 24000, ch = 1): Blob {
+  const h = new ArrayBuffer(44), v = new DataView(h); const w = (o: number, t: string) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + pcm.length, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * ch * 2, true); v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, pcm.length, true);
+  return new Blob([h, pcm as unknown as BlobPart], { type: 'audio/wav' });
+}
+export const GEMINI_STYLE_ES = 'Lee este texto en español de España con tono cercano, entusiasta, ritmo ágil de Reels y énfasis natural en las pausas y preguntas';
+/** Voz expresiva de Gemini (audio nativo) con tu clave de Gemini. Ante 503/429 reintenta 2 veces y luego prueba el modelo TTS de respaldo. */
+export async function geminiTTS(text: string, voiceName = 'Kore', o: { delivery?: 'dynamic' | 'calm' } = {}): Promise<Blob> {
+  const s = getSettings(); const key = s.geminiKey; if (!key) throw new ApiError('nokey', 'Gemini: falta la API Key en Ajustes', undefined, 'Gemini');
+  const dir = o.delivery === 'calm' ? GEMINI_STYLE_ES.replace('ritmo ágil de Reels', 'ritmo pausado y sereno') : GEMINI_STYLE_ES;
+  const prompt = `${dir}: ${text}`;
+  const chain = [s.geminiTtsModel, 'gemini-2.5-pro-preview-tts'].filter((m, i, a) => m && a.indexOf(m) === i); let last: any;
+  for (let mi = 0; mi < chain.length; mi++) {
+    const model = chain[mi];
+    for (let at = 0; at < 3; at++) {
+      try {
+        let res: Response;
+        try { res = await fetch(geminiUrl(model, key), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } } }) }); }
+        catch (e: any) { throw new ApiError('network', `Gemini TTS: sin conexión (${e?.message ?? e})`, undefined, 'Gemini'); }
+        const d = await j(res); const part = d.candidates?.[0]?.content?.parts?.find((p: any) => p.inlineData?.data);
+        if (!part) throw new ApiError('empty', `Gemini TTS no devolvió audio (${d.promptFeedback?.blockReason ? 'bloqueado: ' + d.promptFeedback.blockReason : d.candidates?.[0]?.finishReason ?? 'sin motivo'})`, undefined, 'Gemini');
+        const bin = atob(part.inlineData.data); const pcm = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) pcm[i] = bin.charCodeAt(i);
+        const mime: string = part.inlineData.mimeType ?? ''; if (/wav|mpeg|mp3|ogg/i.test(mime) && !/L16|pcm/i.test(mime)) return new Blob([pcm], { type: mime });
+        return pcmToWav(pcm, +(mime.match(/rate=(\d+)/)?.[1] ?? 24000));
+      } catch (e: any) {
+        last = e; const st = e?.status;
+        if ((st === 503 || st === 429) && at < 2) { setAiStatus(BUSY); logAdd('warn', 'voz', `Gemini TTS ${model} · HTTP ${st}: reintento ${at + 1}/2`, 'Gemini'); await sleep(at === 0 ? 1500 : 3000); continue; }
+        break;
+      } finally { setAiStatus(null); }
+    }
+    const st = last?.status; if (!(st === 404 || st === 503 || st === 429) || mi === chain.length - 1) break;
+    logAdd('warn', 'voz', `Modelo TTS ${model} no disponible (HTTP ${st}): pruebo con ${chain[mi + 1]}`, 'Gemini');
+  }
+  logAdd('error', 'voz', `Gemini TTS: ${last?.message ?? last}`, 'Gemini'); throw last;
 }
 
 /** Fal.ai (cola + polling): estiliza un fotograma con FLUX img2img. */

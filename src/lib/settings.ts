@@ -17,6 +17,11 @@ export const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const GEMINI_FALLBACK = 'gemini-3-flash';
 /** Cadena de respaldo cuando el modelo elegido está saturado (503/429 tras reintentos) o no existe (404). */
 export const GEMINI_CHAIN = [GEMINI_FALLBACK, 'gemini-2.5-flash-lite'];
+/** Voces expresivas de Gemini TTS (gratis con tu clave de Gemini). */
+export const GEMINI_VOICES = [
+  { id: 'Puck', name: 'Puck', desc: 'Dinámica y juvenil' }, { id: 'Kore', name: 'Kore', desc: 'Cálida y narrativa' },
+  { id: 'Aoede', name: 'Aoede', desc: 'Expresiva y cercana' }, { id: 'Charon', name: 'Charon', desc: 'Profunda y documental' },
+] as const;
 /** Limpia una clave pegada: quita espacios, saltos de línea, comillas y caracteres invisibles (U+200B…, BOM). */
 export const cleanKey = (v: unknown) => String(v ?? '').replace(/[\s\u200B-\u200D\u2060\uFEFF"'`]/g, '');
 const KEY_FIELDS = ['geminiKey', 'openaiKey', 'falKey', 'elevenKey', 'replicateKey', 'pexelsKey', 'pixabayKey'] as const;
@@ -32,6 +37,7 @@ export interface Settings {
   geminiModel: string;
   openaiModel: string;
   elevenVoice: string;
+  geminiTtsModel: string;
   replicateKey: string;
   pexelsKey: string;
   pixabayKey: string;
@@ -49,7 +55,7 @@ export interface Settings {
 const KEY = 'avs.settings.v1';
 const DEFAULT: Settings = {
   mode: 'local', llmProvider: 'auto', geminiKey: '', openaiKey: '', falKey: '', elevenKey: '',
-  geminiModel: GEMINI_MODEL, openaiModel: 'gpt-4o-mini', elevenVoice: ELEVEN_DEFAULT,
+  geminiModel: GEMINI_MODEL, openaiModel: 'gpt-4o-mini', elevenVoice: ELEVEN_DEFAULT, geminiTtsModel: 'gemini-2.5-flash-preview-tts',
   replicateKey: '', pexelsKey: '', pixabayKey: '', footage: 'auto', aiProvider: 'fal', aiMode: 't2v',
   falVideoModel: 'fal-ai/kling-video/v1.6/standard/text-to-video', falI2VModel: 'fal-ai/kling-video/v1.6/standard/image-to-video', falImageModel: 'fal-ai/flux/dev',
   repVideoModel: 'kwaivgi/kling-v1.6-standard', repImageModel: 'black-forest-labs/flux-schnell', grade: 'cine',
@@ -57,6 +63,7 @@ const DEFAULT: Settings = {
 const normalize = (x: Settings): Settings => {
   const o = { ...x }; for (const k of KEY_FIELDS) o[k] = cleanKey(o[k]);
   if (!o.geminiModel || /^gemini-(1\.5|2\.0|2\.5)-flash(-latest)?$/.test(o.geminiModel.trim())) o.geminiModel = GEMINI_MODEL; // modelos retirados para claves nuevas
+  if (!o.geminiTtsModel) o.geminiTtsModel = 'gemini-2.5-flash-preview-tts';
   o.geminiModel = o.geminiModel.trim(); o.openaiModel = (o.openaiModel || 'gpt-4o-mini').trim();
   return o;
 };
