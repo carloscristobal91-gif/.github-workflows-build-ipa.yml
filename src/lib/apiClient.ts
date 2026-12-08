@@ -139,15 +139,24 @@ async function elevenError(res: Response): Promise<string> {
   } catch { /* no es JSON */ }
   return raw.slice(0, 200) || res.statusText || 'sin mensaje';
 }
-export async function elevenTTS(text: string, voiceId?: string): Promise<Blob> {
+/** Ajustes de voz expresiva: «dinámica» = stability 0,35 y algo más rápida; «pausada» = stability 0,50 y algo más lenta. */
+export const elevenSettings = (delivery: 'dynamic' | 'calm' = 'dynamic', rate = 1) => ({
+  stability: delivery === 'calm' ? 0.5 : 0.35, similarity_boost: 0.8, style: 0.35, use_speaker_boost: true,
+  speed: Math.min(1.08, Math.max(0.95, +(rate * (delivery === 'calm' ? 0.97 : 1.04)).toFixed(2))),
+});
+export interface ElevenOpts { previous_text?: string; next_text?: string; delivery?: 'dynamic' | 'calm'; rate?: number }
+export async function elevenTTS(text: string, voiceId?: string, o: ElevenOpts = {}): Promise<Blob> {
   const s = getSettings(); const key = (s.elevenKey ?? '').trim(); const voice = premadeVoiceOr(voiceId || s.elevenVoice); // cualquier ID que no sea premade (p.ej. Voice Library) se sustituye por Rachel
   if (!key) throw new ApiError('nokey', 'ElevenLabs: falta la API Key en Ajustes', undefined, 'ElevenLabs');
+  const body: Record<string, unknown> = { text, model_id: 'eleven_multilingual_v2', voice_settings: elevenSettings(o.delivery, o.rate) };
+  if (o.previous_text) body.previous_text = o.previous_text.slice(0, 1000); // continuidad de entonación entre escenas
+  if (o.next_text) body.next_text = o.next_text.slice(0, 1000);
   let res: Response;
   try {
     res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_128`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'audio/mpeg', 'xi-api-key': key },
-      body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2' }),
+      body: JSON.stringify(body),
     });
   } catch (e: any) { throw new ApiError('network', `ElevenLabs: sin conexión (${e?.message ?? e})`, undefined, 'ElevenLabs'); }
   if (!res.ok) { const m = await elevenError(res); logAdd('error', 'voz', `ElevenLabs HTTP ${res.status}: ${m} (voz ${voice})`, 'ElevenLabs'); throw new ApiError(httpKind(res.status), `ElevenLabs HTTP ${res.status}: ${m}`, res.status, 'ElevenLabs'); }

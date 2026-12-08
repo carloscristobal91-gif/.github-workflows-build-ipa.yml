@@ -28,9 +28,9 @@ export default function PhaseMonitor({ phases, onRetry, onAlt, busy }: { phases:
             </div>
             {p.state === 'err' && p.err && (
               <div className="mt-2 space-y-2">
-                <div className="text-xs"><b className="text-red-200">{p.err.title}</b><div className="text-zinc-300 mt-0.5">{p.err.fix}</div></div>
+                <div className="text-xs"><b className="text-red-200">{p.err.title}</b><div className="text-zinc-300 mt-0.5">{p.err.fix}</div><div className="mt-1 text-[11px] text-red-200 break-words">{p.err.detail}</div></div>
                 <div className="grid grid-cols-2 gap-2">
-                  <Btn variant="soft" className="!min-h-[48px] text-xs" onClick={() => onRetry(p.id)} disabled={busy}><RotateCcw size={15} /> Reintentar solo este paso</Btn>
+                  <Btn variant="soft" className="!min-h-[48px] text-xs" onClick={() => onRetry(p.id)} disabled={busy}><RotateCcw size={15} /> {p.id === 'audio' ? 'Reintentar voz' : 'Reintentar solo este paso'}</Btn>
                   <Btn variant="ghost" className="!min-h-[48px] text-xs" onClick={() => onAlt(p.id)} disabled={busy}><SkipForward size={15} /> Continuar con modo alternativo{p.altLabel ? `: ${p.altLabel}` : ''}</Btn>
                 </div>
               </div>
