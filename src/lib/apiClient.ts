@@ -1,5 +1,5 @@
 // Cliente BYOK: todas las llamadas salen directamente del navegador (fetch) con las claves del usuario.
-import { getSettings } from './settings';
+import { getSettings, premadeVoiceOr } from './settings';
 import { falRun, falOutUrl } from './providers';
 import { ApiError, httpKind, logAdd } from './log';
 
@@ -112,7 +112,7 @@ async function elevenError(res: Response): Promise<string> {
   return raw.slice(0, 200) || res.statusText || 'sin mensaje';
 }
 export async function elevenTTS(text: string, voiceId?: string): Promise<Blob> {
-  const s = getSettings(); const key = (s.elevenKey ?? '').trim(); const voice = (voiceId || s.elevenVoice || '').trim() || '21m00Tcm4TlvDq8ikWAM';
+  const s = getSettings(); const key = (s.elevenKey ?? '').trim(); const voice = premadeVoiceOr(voiceId || s.elevenVoice); // cualquier ID que no sea premade (p.ej. Voice Library) se sustituye por Rachel
   if (!key) throw new ApiError('nokey', 'ElevenLabs: falta la API Key en Ajustes', undefined, 'ElevenLabs');
   let res: Response;
   try {

@@ -4,7 +4,7 @@ import { BottomSheet, Btn, Card, Label, Pill } from './ui';
 import { FAL_VIDEO_PRESETS, REP_VIDEO_PRESETS } from '../lib/providers';
 import { GRADES } from '../lib/compose';
 import { useApp } from '../store';
-import { setSettings, useSettings } from '../lib/settings';
+import { ELEVEN_DEFAULT, ELEVEN_PREMADE, premadeVoiceOr, setSettings, useSettings } from '../lib/settings';
 import { llmJSON } from '../lib/apiClient';
 
 function KeyField({ label, k, hint, placeholder }: { label: string; k: 'geminiKey' | 'openaiKey' | 'falKey' | 'elevenKey' | 'replicateKey' | 'pexelsKey' | 'pixabayKey'; hint: string; placeholder: string }) {
@@ -57,8 +57,8 @@ export default function SettingsSheet() {
         <div><Label>Color grading por defecto</Label><div className="flex gap-2 overflow-x-auto">{GRADES.map((g) => <Pill key={g.id} on={s.grade === g.id} onClick={() => setSettings({ grade: g.id })}>{g.label}</Pill>)}</div></div>
         <KeyField label="ElevenLabs" k="elevenKey" placeholder="xi-…" hint="Voz en off premium en Open Montage." />
         <div>
-          <Label>ID de voz ElevenLabs</Label>
-          <input value={s.elevenVoice} onChange={(e) => setSettings({ elevenVoice: e.target.value.trim() })} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 text-sm outline-none" />
+          <Label>Voz de ElevenLabs (gratuitas · premade)</Label>
+          <select value={premadeVoiceOr(s.elevenVoice)} onChange={(e) => setSettings({ elevenVoice: e.target.value })} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 text-sm outline-none">{ELEVEN_PREMADE.map((v) => <option key={v.id} value={v.id}>{v.name} ({v.desc}){v.id === ELEVEN_DEFAULT ? ' · por defecto' : ''}</option>)}</select>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div><Label>Modelo Gemini</Label><input value={s.geminiModel} onChange={(e) => setSettings({ geminiModel: e.target.value.trim() })} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 text-sm outline-none" /></div>

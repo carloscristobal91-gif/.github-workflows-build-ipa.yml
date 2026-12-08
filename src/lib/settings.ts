@@ -1,5 +1,17 @@
 import { useSyncExternalStore } from 'react';
 
+/** Voces premade de ElevenLabs (disponibles en el plan gratuito vía API). Las de la Voice Library dan HTTP 402 en plan Free. */
+export const ELEVEN_PREMADE = [
+  { id: '21m00Tcm4TlvDq8ikWAM', name: 'Rachel', desc: 'Femenina · Narrativa' },
+  { id: 'EXAVITQu4vr4xnSDxMaL', name: 'Bella', desc: 'Femenina · Suave' },
+  { id: 'AZnzlk1XvdvUeBnXmlld', name: 'Domi', desc: 'Femenina · Enérgica' },
+  { id: 'pNInz6obpgDQGcFmaJgB', name: 'Adam', desc: 'Masculina · Profunda' },
+  { id: 'ErXwobaYiN019PkySvjV', name: 'Antoni', desc: 'Masculina · Cercana' },
+  { id: 'TxGEqnHWrfWFTfGW9XjX', name: 'Josh', desc: 'Masculina · Dinámica' },
+] as const;
+export const ELEVEN_DEFAULT = ELEVEN_PREMADE[0].id;
+export const premadeVoiceOr = (id?: string) => (ELEVEN_PREMADE.find((v) => v.id === (id ?? '').trim())?.id ?? ELEVEN_DEFAULT);
+
 export interface Settings {
   mode: 'local' | 'cloud';
   geminiKey: string;
@@ -26,7 +38,7 @@ export interface Settings {
 const KEY = 'avs.settings.v1';
 const DEFAULT: Settings = {
   mode: 'local', geminiKey: '', openaiKey: '', falKey: '', elevenKey: '',
-  geminiModel: 'gemini-2.0-flash', openaiModel: 'gpt-4o-mini', elevenVoice: '21m00Tcm4TlvDq8ikWAM',
+  geminiModel: 'gemini-2.0-flash', openaiModel: 'gpt-4o-mini', elevenVoice: ELEVEN_DEFAULT,
   replicateKey: '', pexelsKey: '', pixabayKey: '', footage: 'auto', aiProvider: 'fal', aiMode: 't2v',
   falVideoModel: 'fal-ai/kling-video/v1.6/standard/text-to-video', falI2VModel: 'fal-ai/kling-video/v1.6/standard/image-to-video', falImageModel: 'fal-ai/flux/dev',
   repVideoModel: 'kwaivgi/kling-v1.6-standard', repImageModel: 'black-forest-labs/flux-schnell', grade: 'cine',
