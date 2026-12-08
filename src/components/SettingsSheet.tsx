@@ -5,10 +5,11 @@ import { FAL_VIDEO_PRESETS, REP_VIDEO_PRESETS } from '../lib/providers';
 import { GRADES } from '../lib/compose';
 import { useApp } from '../store';
 import { cleanKey, ELEVEN_DEFAULT, ELEVEN_PREMADE, premadeVoiceOr, setSettings, useSettings } from '../lib/settings';
-import { pingLLM } from '../lib/apiClient';
+import { pingLLM, useAiStatus } from '../lib/apiClient';
 
 function KeyField({ label, k, hint, placeholder }: { label: string; k: 'geminiKey' | 'openaiKey' | 'falKey' | 'elevenKey' | 'replicateKey' | 'pexelsKey' | 'pixabayKey'; hint: string; placeholder: string }) {
   const s = useSettings(); const [show, setShow] = useState(false);
+  const aiStatus = useAiStatus();
   const llm = k === 'geminiKey' ? 'gemini' : k === 'openaiKey' ? 'openai' : null;
   const [busy, setBusy] = useState(false); const [res, setRes] = useState<{ ok: boolean; text: string } | null>(null);
   const probe = async () => {
@@ -27,6 +28,7 @@ function KeyField({ label, k, hint, placeholder }: { label: string; k: 'geminiKe
       </div>
       {s[k] && <p className="text-[11px] text-zinc-500 mt-1">Guardada: {s[k].length} caracteres · termina en …{s[k].slice(-4)}</p>}
       {llm && <button onClick={probe} disabled={busy || !s[k]} className="mt-2 w-full min-h-[48px] rounded-2xl bg-ink-700 border border-white/10 text-sm font-semibold text-zinc-100 disabled:opacity-40 flex items-center justify-center gap-2"><KeyRound size={16} />{busy ? 'Probando…' : 'Probar conexión IA'}</button>}
+      {busy && aiStatus && <p role="status" className="mt-2 text-[11px] text-amber-300">{aiStatus}</p>}
       {res && <p role="status" className={`mt-2 text-xs leading-relaxed rounded-xl px-3 py-2 break-words ${res.ok ? 'bg-emerald-500/15 text-emerald-300' : 'bg-red-500/15 text-red-300'}`}>{res.text}</p>}
       <p className="text-[11px] text-zinc-500 mt-1">{hint}</p>
     </div>

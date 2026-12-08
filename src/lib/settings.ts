@@ -15,6 +15,8 @@ export const premadeVoiceOr = (id?: string) => (ELEVEN_PREMADE.find((v) => v.id 
 /** Modelo Gemini por defecto y su respaldo si da 404. */
 export const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const GEMINI_FALLBACK = 'gemini-3-flash';
+/** Cadena de respaldo cuando el modelo elegido está saturado (503/429 tras reintentos) o no existe (404). */
+export const GEMINI_CHAIN = [GEMINI_FALLBACK, 'gemini-2.5-flash-lite'];
 /** Limpia una clave pegada: quita espacios, saltos de línea, comillas y caracteres invisibles (U+200B…, BOM). */
 export const cleanKey = (v: unknown) => String(v ?? '').replace(/[\s\u200B-\u200D\u2060\uFEFF"'`]/g, '');
 const KEY_FIELDS = ['geminiKey', 'openaiKey', 'falKey', 'elevenKey', 'replicateKey', 'pexelsKey', 'pixabayKey'] as const;

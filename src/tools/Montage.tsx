@@ -12,7 +12,7 @@ import { buildMix, decode, type VoiceClip } from '../lib/audio';
 import { clearMusic, loadMusic, musicBuffer, setMusic } from '../lib/music';
 import { nativeSpeak, nativeTtsProblem, nativeTtsSupported, nativeVoices, type NativeVoice } from '../lib/nativeTts';
 import { hasWebAudio, newAudioContext } from '../lib/caps';
-import { elevenTTS, llmJSON, openaiTTS } from '../lib/apiClient';
+import { elevenTTS, llmJSON, openaiTTS, useAiStatus } from '../lib/apiClient';
 import { ELEVEN_DEFAULT, ELEVEN_PREMADE, getSettings, hasLLMKey, llmProviderNow, premadeVoiceOr, useSettings } from '../lib/settings';
 import { runFor, startRecording } from '../lib/recorder';
 import { registerAgent } from '../lib/agents';
@@ -88,7 +88,7 @@ export default function Montage({ active }: { active: boolean }) {
   const cloudOK = st.mode === 'cloud';
   const autoEngine = (): 'eleven' | 'openai' | 'native' | 'none' => (cloudOK && st.elevenKey ? 'eleven' : cloudOK && st.openaiKey ? 'openai' : nativeTtsSupported() ? 'native' : 'none');
   const effEngine = engine === 'auto' ? autoEngine() : engine;
-  const noAI = !hasLLMKey(); const [aiErr, setAiErr] = useState<{ title: string; detail: string; text: string } | null>(null);
+  const aiStatus = useAiStatus(); const aiBusyMsg = aiStatus && <p role="status" className="text-[11px] text-amber-300 text-center flex items-center justify-center gap-1.5"><Loader2 className="animate-spin" size={12} />{aiStatus}</p>; const noAI = !hasLLMKey(); const [aiErr, setAiErr] = useState<{ title: string; detail: string; text: string } | null>(null);
   useEffect(() => { if (!nativeTtsSupported()) return; let ok = true; nativeVoices(lang).then((v) => { if (!ok) return; setNvoices(v); if (nativeVoice && !v.find((x) => x.id === nativeVoice)) setNativeVoice(''); }); return () => { ok = false; }; }, [lang]); // eslint-disable-line
 
   useEffect(() => { pipe.current = { blobs: {}, clips: null, durs: null, music: null, audioEng: '' }; alt.current = { script: false, media: 0, audio: false, render: false }; setPhases(PHASES0.map((p) => ({ ...p }))); if (firstId.current) firstId.current = false; else setUi(P.script.scenes.length ? 1 : 0); }, [P.id]); // eslint-disable-line
@@ -374,6 +374,7 @@ export default function Montage({ active }: { active: boolean }) {
           <Btn variant="soft" className="w-full min-h-[52px]" onClick={() => app.setSamplesOpen(true)}><Sparkles size={18} /> Elegir un ejemplo</Btn>
           {noAI ? <Note><b>Sin clave de IA:</b> «Analizar idea» usará el generador offline de curiosidades (videojuegos, cine, ciencia, espacio, psicología, historia). Para un guion redactado por IA con datos reales de tu tema, pega tu clave de Gemini u OpenAI en Ajustes (⚙) y pulsa «Probar conexión IA».</Note> : <Note tone="sky"><b>IA activa:</b> «Analizar idea» llamará a {llmProviderNow() === 'gemini' ? `Gemini (${st.geminiModel})` : `OpenAI (${st.openaiModel})`}{st.mode !== 'cloud' ? ' aunque estés en modo Local' : ''}.</Note>}
           {aiErrCard}
+          {aiBusyMsg}
           <Btn variant="hot" className="w-full min-h-[58px] text-base" onClick={() => genScript().then(() => setUi(1)).catch((e) => app.toast('❌ ' + String(e.message).slice(0, 80)))} disabled={!!busy || prog !== null || !idea.trim() || listening}>{busy === 'analizando' ? <Loader2 className="animate-spin" size={19} /> : <Wand2 size={19} />} {busy === 'analizando' ? 'Analizando…' : 'Analizar idea'}</Btn>
           <p className="text-[11px] text-zinc-500 text-center">Analizar solo propone un storyboard para que lo revises. No se genera ni se guarda ningún vídeo todavía.</p>
           {analyzed && <Btn variant="ghost" className="w-full" onClick={() => setUi(1)}>Ya tengo escenas · ir a revisarlas</Btn>}
@@ -394,6 +395,7 @@ export default function Montage({ active }: { active: boolean }) {
               </div>
               <div className="text-xs text-zinc-400">{scenes.length} escenas · duración estimada ~{total.toFixed(0)} s</div>
               {aiErrCard}
+              {aiBusyMsg}
               {ideaChanged && <Note>Has cambiado la idea desde el análisis. Pulsa «Volver a analizar» para actualizar el storyboard (o ignora este aviso para mantenerlo).</Note>}
               <div className="grid grid-cols-2 gap-2"><Btn variant="soft" className="!min-h-[48px] text-xs" onClick={() => genScript().catch((e) => app.toast('❌ ' + String(e.message).slice(0, 80)))} disabled={!!busy}>{busy === 'analizando' ? <Loader2 className="animate-spin" size={16} /> : <RefreshCw size={15} />} Volver a analizar</Btn><Btn variant="ghost" className="!min-h-[48px] text-xs" onClick={() => { const a = analyzeLocal(idea, P.concept.category || 'general'); setScenes(a.scenes); S.current.scenes = a.scenes; setPhase('concept', { tone: a.tone, analyzed: idea }, false); app.toast('Estructura de «' + a.label + '» aplicada'); }} disabled={!!busy}>Usar estructura de esta categoría</Btn></div>
             </Card>

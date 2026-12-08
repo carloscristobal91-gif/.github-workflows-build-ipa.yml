@@ -1,7 +1,15 @@
 // Cliente BYOK: todas las llamadas salen directamente del navegador (fetch) con las claves del usuario.
-import { getSettings, premadeVoiceOr, llmProviderNow, GEMINI_FALLBACK } from './settings';
+import { getSettings, premadeVoiceOr, llmProviderNow, GEMINI_CHAIN } from './settings';
 import { falRun, falOutUrl } from './providers';
+import { useSyncExternalStore } from 'react';
 import { ApiError, httpKind, logAdd } from './log';
+
+// Mensaje de estado sutil ("Servidor ocupado, reintentando…") compartido con la interfaz.
+let aiStatus: string | null = null; const aiSubs = new Set<() => void>();
+const setAiStatus = (m: string | null) => { aiStatus = m; aiSubs.forEach((f) => f()); };
+export const useAiStatus = () => useSyncExternalStore((f) => { aiSubs.add(f); return () => { aiSubs.delete(f); }; }, () => aiStatus);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const BUSY = 'Servidor ocupado, reintentando automáticamente...';
 
 /** Extrae el motivo real de un error de API (JSON de Gemini/OpenAI/ElevenLabs o texto plano). */
 export function apiReason(raw: string): string {
@@ -26,20 +34,36 @@ const b64 = (blob: Blob) =>
   });
 
 const geminiUrl = (model: string, key: string) => `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
-async function geminiCall(model: string, key: string, system: string, user: string, o: { temperature?: number; max?: number; json?: boolean } = {}): Promise<string> {
+async function geminiCall(model: string, key: string, system: string, user: string, o: { temperature?: number; max?: number; json?: boolean; parts?: any[] } = {}): Promise<string> {
   const gen: any = { temperature: o.temperature ?? 0.8, maxOutputTokens: o.max ?? 4096 }; if (o.json !== false) gen.responseMimeType = 'application/json';
   let res: Response;
-  try { res = await fetch(geminiUrl(model, key), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}), contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: gen }) }); }
+  try { res = await fetch(geminiUrl(model, key), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}), contents: [{ role: 'user', parts: o.parts ?? [{ text: user }] }], generationConfig: gen }) }); }
   catch (e: any) { throw new ApiError('network', `Gemini: sin conexión (${e?.message ?? e})`, undefined, 'Gemini'); }
   const d = await j(res);
   const text = d.candidates?.[0]?.content?.parts?.map((p: any) => p.text ?? '').join('') ?? '';
   if (!text) throw new ApiError('empty', `Gemini no devolvió texto (${d.promptFeedback?.blockReason ? 'bloqueado: ' + d.promptFeedback.blockReason : d.candidates?.[0]?.finishReason ?? 'sin motivo'})`, undefined, 'Gemini');
   return text;
 }
-/** Llama a Gemini; si el modelo devuelve 404 (retirado) reintenta con gemini-3-flash y lo deja en el log. */
-async function geminiFB(model: string, key: string, system: string, user: string, o: { temperature?: number; max?: number; json?: boolean } = {}): Promise<{ text: string; model: string }> {
-  try { return { text: await geminiCall(model, key, system, user, o), model }; }
-  catch (e: any) { if (e?.status === 404 && model !== GEMINI_FALLBACK) { logAdd('warn', 'ia', `Modelo ${model} no disponible (404): reintento con ${GEMINI_FALLBACK}`, 'Gemini'); return { text: await geminiCall(GEMINI_FALLBACK, key, system, user, o), model: GEMINI_FALLBACK }; } throw e; }
+/** Llama a Gemini con resiliencia: ante 503/429 reintenta 2 veces (1,5 s y 3 s); si sigue saturado o el modelo da 404, pasa al siguiente de la cadena
+ *  (gemini-3-flash → gemini-2.5-flash-lite). Solo si todos fallan lanza el último error con el HTTP exacto. */
+async function geminiFB(model: string, key: string, system: string, user: string, o: { temperature?: number; max?: number; json?: boolean; parts?: any[] } = {}): Promise<{ text: string; model: string }> {
+  const chain = [model, ...GEMINI_CHAIN.filter((m) => m !== model)]; let last: any;
+  try {
+    for (let i = 0; i < chain.length; i++) {
+      const m = chain[i];
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try { const text = await geminiCall(m, key, system, user, o); return { text, model: m }; }
+        catch (e: any) {
+          last = e; const st = e?.status;
+          if ((st === 503 || st === 429) && attempt < 2) { const wait = attempt === 0 ? 1500 : 3000; setAiStatus(BUSY); logAdd('warn', 'ia', `Gemini ${m} · HTTP ${st}: reintento ${attempt + 1}/2 en ${wait / 1000} s`, 'Gemini'); await sleep(wait); continue; }
+          break; // 404, 503/429 agotados u otro error: probar el siguiente modelo (solo si es recuperable)
+        }
+      }
+      const st = last?.status; if (!(st === 404 || st === 503 || st === 429) || i === chain.length - 1) throw last;
+      logAdd('warn', 'ia', `Modelo ${m} no disponible (HTTP ${st}): pruebo con ${chain[i + 1]}`, 'Gemini'); setAiStatus(i === 0 && st !== 404 ? BUSY : null);
+    }
+  } finally { setAiStatus(null); }
+  throw last;
 }
 async function openaiCall(model: string, key: string, system: string, user: string, o: { temperature?: number; max?: number; json?: boolean } = {}): Promise<string> {
   let res: Response;
@@ -85,16 +109,8 @@ export async function transcribe(audio: Blob, lang = 'es'): Promise<Seg[]> {
     return (d.segments ?? []).map((x: any) => ({ start: x.start, end: x.end, text: String(x.text).trim() }));
   }
   if (s.geminiKey) {
-    const body = JSON.stringify({
-          contents: [{ parts: [
-            { text: 'Transcribe el audio en segmentos cortos (máx. 8 palabras). Devuelve SOLO JSON: [{"start":segundos,"end":segundos,"text":"..."}]' },
-            { inline_data: { mime_type: audio.type || 'audio/mpeg', data: await b64(audio) } },
-          ] }],
-          generationConfig: { responseMimeType: 'application/json' },
-        });
-    const call = (m: string) => fetch(geminiUrl(m, s.geminiKey), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
-    let res = await call(s.geminiModel); if (res.status === 404 && s.geminiModel !== GEMINI_FALLBACK) { logAdd('warn', 'ia', `Modelo ${s.geminiModel} no disponible (404): reintento con ${GEMINI_FALLBACK}`, 'Gemini'); res = await call(GEMINI_FALLBACK); }
-    const d = await j(res);
+    const r = await geminiFB(s.geminiModel, s.geminiKey, '', '', { json: true, parts: [{ text: 'Transcribe el audio en segmentos cortos (máx. 8 palabras). Devuelve SOLO JSON: [{"start":segundos,"end":segundos,"text":"..."}]' }, { inline_data: { mime_type: audio.type || 'audio/mpeg', data: await b64(audio) } }] });
+    const d = { candidates: [{ content: { parts: [{ text: r.text }] } }] };
     const t = d.candidates?.[0]?.content?.parts?.[0]?.text ?? '[]';
     const arr = JSON.parse(t.match(/\[[\s\S]*\]/)?.[0] ?? '[]');
     return arr.map((x: any) => ({ start: +x.start, end: +x.end, text: String(x.text) }));
