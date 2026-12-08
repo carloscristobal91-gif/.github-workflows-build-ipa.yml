@@ -3,6 +3,8 @@ import type { MScene } from './project';
 import type { ArtId } from './motion';
 import { pickArt } from './motion';
 import { TRIVIA } from './trivia';
+import { businessPlan, detectFocus, fictionPlan, lorePlan, reflectionPlan, type IPlan } from './intents';
+import type { Focus } from './project';
 import { styleFor, type Pose, type Prop } from './characters';
 
 /** Pose y objeto por defecto por tema, para los patrones genéricos. */
@@ -39,17 +41,40 @@ export function topicFrom(idea: string): string {
 }
 const shortTitle = (t: string) => { const w = t.split(/\s+/).slice(0, 5).join(' '); return w.charAt(0).toUpperCase() + w.slice(1); };
 
-export function analyzeLocal(idea: string, forced?: string): Analysis {
+function fromPlan(pl: IPlan): Analysis {
+  const scenes: MScene[] = pl.scenes.map(([art, pose, prop, text, title, sub]) => ({ id: uid(), cat: 'text', art, pose, prop, cstyle: pl.style, text, title, sub, kw: pickArt(text + title, 0, art) }));
+  scenes[0].cat = 'intro';
+  return { category: pl.focus, label: pl.label, tone: pl.tone, scenes, engine: 'Motor offline por intención' };
+}
+/** Motor offline guiado por la INTENCIÓN: con enfoque «auto» detecta si el usuario pide negocio, lore, ficción, explicación, curiosidades o reflexión. */
+export function analyzeLocal(idea: string, forced?: string, focus: Focus = 'auto'): Analysis {
+  if (!forced) {
+    const f = focus === 'auto' ? detectFocus(idea) : focus;
+    const t = topicFrom(idea).replace(/^(idea de negocio|historia( de terror)?|relato|cuento|reflexi[oó]n|curiosidades)\s*[:\-–]\s*/i, '').replace(/[\s,.]+(historia|cuento|relato) de (terror|miedo)$/i, '').replace(/^./, (c) => c.toLowerCase());
+    if (f === 'negocio') return fromPlan(businessPlan(t));
+    if (f === 'historia') return fromPlan(lorePlan(idea));
+    if (f === 'ficcion') return fromPlan(fictionPlan(t));
+    if (f === 'reflexion') return fromPlan(reflectionPlan(t));
+    if (f === 'curiosidades') return analyzeCurated(idea);
+    if (f === 'explicativo') return analyzeCats(idea);
+  }
+  return analyzeCurated(idea, forced);
+}
+function analyzeCurated(idea: string, forced?: string): Analysis {
   const tp = forced ? TRIVIA.find((p) => p.id === forced) : TRIVIA.find((p) => p.re.test(idea));
   if (tp) {
     const scenes: MScene[] = tp.scenes.map(([art, pose, prop, text, title, sub]) => ({ id: uid(), cat: 'text', art, pose, prop, cstyle: tp.style, text, title, sub, kw: pickArt(text + title, 0, art) }));
     scenes[0].cat = 'intro';
     return { category: tp.id, label: tp.label, tone: tp.tone, scenes, engine: 'Curiosidades offline' };
   }
+  return analyzeCats(idea, forced, true);
+}
+function analyzeCats(idea: string, forced?: string, _skipTrivia = false): Analysis {
   const c = (forced && CATS.find((x) => x.id === forced)) || CATS.find((x) => x.re.test(idea)) || CATS[CATS.length - 1];
   const t = topicFrom(idea), s = shortTitle(t);
   const scenes: MScene[] = c.mk(t, s).map(([art, text, title, sub]) => ({ id: uid(), cat: 'text', art, text, title, sub, kw: pickArt(text + title, 0, art) }));
   scenes.forEach((x, i) => { x.pose = i === scenes.length - 1 ? 'dialogue' : POSES[i % POSES.length]; x.cstyle = styleFor(idea + ' ' + c.id); x.prop = PROP_BY_ART[x.art ?? ''] ?? 'none'; });
+  scenes.forEach((x) => { x.text = x.text.charAt(0).toUpperCase() + x.text.slice(1); });
   scenes[0].cat = 'intro';
   return { category: c.id, label: c.label, tone: c.tone, scenes, engine: 'Estructurador local' };
 }

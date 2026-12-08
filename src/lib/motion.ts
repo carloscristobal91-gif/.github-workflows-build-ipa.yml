@@ -16,16 +16,18 @@ export const bezier = (x1: number, y1: number, x2: number, y2: number) => (x: nu
 export const easeOut = bezier(0.22, 1, 0.36, 1); export const easeInOut = bezier(0.65, 0, 0.35, 1);
 const rr = (g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); };
 
-export type ArtId = 'espresso' | 'latte' | 'cafe' | 'neural' | 'atom' | 'code' | 'timeline' | 'callout' | 'dream' | 'orbit' | 'moonfade' | 'scale' | 'steps' | 'film' | 'bread' | 'coffee' | 'bars' | 'line' | 'cards' | 'bulb' | 'clock' | 'star' | 'social' | 'nodes' | 'dumbbell' | 'book' | 'coin' | 'rocket' | 'tag' | 'flask';
-export const ART_LABEL: Record<ArtId, string> = { espresso: 'Espresso (portafiltro)', latte: 'Latte art', cafe: 'Cafetería artesanal', neural: 'Red neuronal', atom: 'Átomo', code: 'Código / interfaz', timeline: 'Línea de tiempo', callout: 'Tarjeta destacada', dream: 'Sueño y ondas', orbit: 'Órbita Tierra-Luna', moonfade: 'Luna desapareciendo', scale: 'Balanza de decisiones', steps: 'Escalera de pasos', film: 'Storyboard / película', bread: 'Pan de masa madre', coffee: 'Café', bars: 'Barras', line: 'Gráfico', cards: 'Tarjetas', bulb: 'Idea', clock: 'Reloj', star: 'Estrella', social: 'Redes', nodes: 'Nodos', dumbbell: 'Pesas', book: 'Libro', coin: 'Moneda', rocket: 'Cohete', tag: 'Oferta', flask: 'Ciencia' };
+export type ArtId = 'espresso' | 'latte' | 'cafe' | 'neural' | 'atom' | 'code' | 'timeline' | 'callout' | 'dream' | 'orbit' | 'moonfade' | 'scale' | 'steps' | 'film' | 'bread' | 'coffee' | 'bars' | 'line' | 'cards' | 'bulb' | 'clock' | 'star' | 'social' | 'nodes' | 'dumbbell' | 'book' | 'coin' | 'rocket' | 'tag' | 'flask' | 'storefront' | 'roadmap' | 'door' | 'badge' | 'files';
+export const ART_LABEL: Record<ArtId, string> = { espresso: 'Espresso (portafiltro)', latte: 'Latte art', cafe: 'Cafetería artesanal', neural: 'Red neuronal', atom: 'Átomo', code: 'Código / interfaz', timeline: 'Línea de tiempo', callout: 'Tarjeta destacada', dream: 'Sueño y ondas', orbit: 'Órbita Tierra-Luna', moonfade: 'Luna desapareciendo', scale: 'Balanza de decisiones', steps: 'Escalera de pasos', film: 'Storyboard / película', bread: 'Pan de masa madre', coffee: 'Café', bars: 'Barras', line: 'Gráfico', cards: 'Tarjetas', bulb: 'Idea', clock: 'Reloj', star: 'Estrella', social: 'Redes', nodes: 'Nodos', dumbbell: 'Pesas', book: 'Libro', coin: 'Moneda', rocket: 'Cohete', tag: 'Oferta', flask: 'Ciencia', storefront: 'Local y ubicación', roadmap: 'Hoja de ruta / crecimiento', door: 'Puerta misteriosa', badge: 'Placa de policía', files: 'Expedientes' };
 export const ART_DESC: Record<ArtId, string> = {
   espresso: 'Portafiltro vertiendo espresso con gotas de crema y manómetro', latte: 'Taza con rosetta de leche y volutas de vapor', cafe: 'Barra de madera con bombillas Edison colgantes y taza humeante', coffee: 'Taza de café con vapor ascendente',
   neural: 'Red neuronal por capas con pulsos de datos', atom: 'Átomo con electrones orbitando', code: 'Ventana de código escribiéndose y gráfico', timeline: 'Línea de tiempo con hitos que aparecen', callout: 'Tarjeta con frase y subrayado resaltador',
   dream: 'Luna, estrellas, “zzz” y ondas cerebrales', orbit: 'La Tierra con la Luna en órbita y mareas', moonfade: 'La Luna desvaneciéndose de su órbita', scale: 'Balanza que sopesa dos opciones', steps: 'Escalera de pequeños pasos con progreso', film: 'Tira de película con fotogramas dibujados',
   bread: 'Hogaza de masa madre con cortes, trigo y vapor', bars: 'Gráfico de barras creciendo', line: 'Gráfico de línea con área', cards: 'Tarjetas de lista con checks', bulb: 'Bombilla encendida con rayos', clock: 'Reloj con progreso', star: 'Estrella con destellos', social: 'Corazón, contador y comentarios',
+  storefront: 'Fachada con toldo y marcador de ubicación', roadmap: 'Tarjetas de hoja de ruta con crecimiento', door: 'Puerta entreabierta al final de un pasillo con luz', badge: 'Placa de policía con estrella', files: 'Carpetas de expedientes con sello',
   nodes: 'Nodos conectados con pulsos', dumbbell: 'Pesa con contador de repeticiones', book: 'Libro abierto pasando página', coin: 'Moneda girando con subida', rocket: 'Cohete despegando', tag: 'Etiqueta de precio oscilante', flask: 'Matraz con líquido y burbujas',
 };
 const KEYS: [ArtId, RegExp][] = [
+  ['storefront', /cafeter[ií]a|local\b|tienda f[ií]sica|ubicaci|abrir (un|una|mi)|apertura|barrio|fachada/i], ['roadmap', /hoja de ruta|roadmap|crecer|crecimiento del negocio|plan de negocio|modelo de negocio|fase\b|expandir/i], ['door', /puerta|pasillo|entrada|umbral|abri[oó] la/i], ['badge', /polic[ií]a|comisar[ií]a|agente|placa|rpd\b|detective/i], ['files', /expediente|archivo|informe|caso\b|investigaci[oó]n|evidencia/i],
   ['moonfade', /luna desapare|sin (la )?luna|si la luna/i], ['espresso', /espresso|portafiltro|extracci[oó]n|molienda/i], ['latte', /latte|rosetta|capuchino|leche espumada/i], ['cafe', /cafeter|barra de caf|tostador|caf[eé] de especialidad/i],
   ['neural', /red(es)? neuronal|neurona|deep learning|aprendizaje autom|machine learning|\bia\b|inteligencia artificial/i], ['atom', /[aá]tomo|part[ií]cula|electr[oó]n|cu[aá]ntic|mol[eé]cula/i], ['code', /c[oó]digo|program|software|algoritmo|desarroll|inform[aá]tic/i],
   ['dream', /sue[nñ]|dormir|dormid|insomnio|\brem\b|nocturn/i], ['orbit', /\bluna\b|[oó]rbita|planeta|\btierra\b|sat[eé]lite|astronom|espacio|sistema solar|mareas/i], ['scale', /sesgo|decisi|dilema|equilibr|pros y contras|sopes/i],
@@ -260,6 +262,37 @@ function art(g: CanvasRenderingContext2D, id: ArtId, t: number, pal: Palette) {
       dash(g, new Path2D('M100 12 Q95 30 66 90'), 90, 1, W, 3); shadow(g); g.fillStyle = A; g.fill(new Path2D('M55 70 L124 70 L166 108 L124 146 L55 146 Q44 146 44 135 L44 81 Q44 70 55 70 Z')); shadow(g, false);
       g.fillStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.arc(64, 108, 7, 0, 7); g.fill(); g.fillStyle = '#0a0a14'; g.font = '900 36px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('-30%', 102, 110); g.restore();
       for (let i = 0; i < 5; i++) { const a = i * 1.26 + t * 0.6; g.fillStyle = W; g.globalAlpha = 0.3 + 0.7 * Math.abs(Math.sin(t * 3 + i)); star4(g, 100 + Math.cos(a) * 82, 112 + Math.sin(a) * 66, 6 + (i % 3) * 2); } g.globalAlpha = 1; break; }
+    case 'storefront': {
+      const k = grow(t, 0.05); g.save(); g.globalAlpha = clamp(k * 1.5); g.translate(0, (1 - k) * 24); shadow(g);
+      g.fillStyle = 'rgba(255,255,255,0.95)'; rr(g, 34, 84, 132, 88, 6); g.fill(); shadow(g, false);
+      g.fillStyle = '#7a4a21'; rr(g, 84, 116, 32, 56, 4); g.fill(); g.fillStyle = '#ffe9b0'; rr(g, 44, 98, 30, 30, 4); g.fill(); rr(g, 126, 98, 30, 30, 4); g.fill();
+      for (let i = 0; i < 6; i++) { g.fillStyle = i % 2 ? '#ffffff' : A; g.beginPath(); g.moveTo(26 + i * 24.6, 56); g.lineTo(26 + (i + 1) * 24.6, 56); g.lineTo(34 + (i + 1) * 22.5, 86); g.lineTo(34 + i * 22.5, 86); g.closePath(); g.fill(); }
+      g.fillStyle = '#3a2410'; rr(g, 70, 36, 60, 18, 5); g.fill(); g.fillStyle = '#fff'; g.font = '700 12px system-ui'; g.textAlign = 'center'; g.fillText('ABIERTO', 100, 49);
+      const by = 14 + Math.sin(t * 3) * 3 * clamp((t - 0.6) / 0.4); g.fillStyle = '#ef4444'; g.beginPath(); g.arc(166, by + 12, 12, Math.PI, 0); g.lineTo(166, by + 34); g.closePath(); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(166, by + 12, 4.5, 0, 7); g.fill(); g.restore(); return;
+    }
+    case 'roadmap': {
+      const pts = [[30, 150], [78, 120], [122, 96], [168, 52]]; g.save(); g.lineCap = 'round';
+      dash(g, new Path2D('M30 150 Q76 140 78 120 T122 96 T168 52'), 260, (t - 0.1) / 1.2, A, 6);
+      pts.forEach(([x, y], i) => { const k = grow(t, 0.5 + i * 0.25); g.save(); g.translate(x, y); g.scale(k, k); shadow(g); g.fillStyle = '#fff'; rr(g, -22, -30, 44, 26, 6); g.fill(); shadow(g, false); g.fillStyle = i === 3 ? '#34d399' : A; g.fillRect(-15, -23, 22 + i * 3, 4); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(-15, -15, 28, 3); g.beginPath(); g.arc(0, 4, 5, 0, 7); g.fillStyle = '#fff'; g.fill(); g.restore(); });
+      g.restore(); return;
+    }
+    case 'door': {
+      const k = grow(t, 0.05); g.save(); g.globalAlpha = clamp(k * 1.5); g.fillStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.moveTo(10, 190); g.lineTo(60, 120); g.lineTo(140, 120); g.lineTo(190, 190); g.closePath(); g.fill();
+      const open = 0.35 + 0.15 * Math.sin(t * 1.4); const gl = g.createLinearGradient(100, 40, 100, 160); gl.addColorStop(0, 'rgba(255,230,150,0.95)'); gl.addColorStop(1, 'rgba(255,200,90,0.15)'); g.fillStyle = gl; rr(g, 66, 28, 68, 100, 4); g.fill();
+      g.save(); g.beginPath(); g.moveTo(134, 28); g.lineTo(190, 190); g.lineTo(130, 190); g.closePath(); g.fillStyle = 'rgba(255,225,140,0.18)'; g.fill(); g.restore();
+      g.fillStyle = '#2b2118'; g.beginPath(); g.moveTo(66, 28); g.lineTo(66 + 68 * (1 - open), 34); g.lineTo(66 + 68 * (1 - open), 124); g.lineTo(66, 128); g.closePath(); g.fill(); g.fillStyle = '#d4a017'; g.beginPath(); g.arc(66 + 68 * (1 - open) - 8, 80, 3.5, 0, 7); g.fill();
+      g.strokeStyle = W; g.lineWidth = 5; g.lineJoin = 'round'; g.strokeRect(62, 24, 76, 108); g.restore(); return;
+    }
+    case 'badge': {
+      const k = grow(t, 0.05); g.save(); g.translate(100, 100); g.scale(k, k); g.rotate(Math.sin(t * 1.2) * 0.04); shadow(g);
+      const star = new Path2D(); for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2 - Math.PI / 2, r = i % 2 ? 56 : 84; star.lineTo(Math.cos(a) * r, Math.sin(a) * r); } star.closePath();
+      const bg = g.createLinearGradient(-80, -80, 80, 80); bg.addColorStop(0, '#f4d36b'); bg.addColorStop(1, '#b8860b'); g.fillStyle = bg; g.fill(star); shadow(g, false);
+      g.fillStyle = '#1e3a8a'; g.beginPath(); g.arc(0, 0, 40, 0, 7); g.fill(); g.strokeStyle = '#f4d36b'; g.lineWidth = 3; g.stroke(); g.fillStyle = '#f4d36b'; g.font = '800 17px system-ui'; g.textAlign = 'center'; g.fillText('POLICE', 0, -4); g.font = '700 10px system-ui'; g.fillText('★ ★ ★', 0, 14); g.restore(); return;
+    }
+    case 'files': {
+      for (let i = 0; i < 3; i++) { const k = grow(t, 0.1 + i * 0.2); g.save(); g.translate(100 + (i - 1) * 8, 112 - i * 6 + (1 - k) * 40); g.rotate((i - 1) * 0.1); g.globalAlpha = clamp(k * 1.5); shadow(g); g.fillStyle = ['#e8c872', '#d9b45a', '#f1dc9a'][i]; rr(g, -56, -64, 112, 124, 6); g.fill(); shadow(g, false); g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(-56, -64, 38, 12); g.restore(); }
+      const k2 = grow(t, 0.9); g.save(); g.translate(104, 96); g.rotate(-0.28); g.scale(k2, k2); g.strokeStyle = '#dc2626'; g.lineWidth = 5; g.strokeRect(-40, -14, 80, 28); g.fillStyle = '#dc2626'; g.font = '800 16px system-ui'; g.textAlign = 'center'; g.fillText('CONFIDENCIAL', 0, 6); g.restore(); return;
+    }
     case 'flask': {
       const fp = new Path2D('M85 22 L115 22 L115 78 L156 148 Q164 168 146 170 L54 170 Q36 168 44 148 L85 78 Z'); g.fillStyle = 'rgba(255,255,255,0.08)'; g.fill(fp);
       g.save(); g.clip(fp); const ly = 130 - 18 * grow(t, 0.2, 1); g.fillStyle = rgba(A, 0.78); g.beginPath(); g.moveTo(30, 200); for (let x = 30; x <= 175; x += 6) g.lineTo(x, ly + Math.sin(x * 0.09 + t * 3) * 4); g.lineTo(175, 200); g.closePath(); g.fill();
@@ -297,6 +330,14 @@ function pill(g: CanvasRenderingContext2D, t: number, text: string, cx: number, 
   g.fillStyle = 'rgba(255,255,255,0.16)'; g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 2; rr(g, -w / 2, -fs * 0.95, w, fs * 1.9, fs); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.fillText(s, 0, 2); g.restore();
 }
 
+/** Ambiente de terror/suspense: niebla, haz de linterna que parpadea y viñeta que pulsa. */
+function horror(g: CanvasRenderingContext2D, w: number, h: number, t: number) {
+  const M = Math.max(w, h), flick = 0.85 + 0.15 * Math.sin(t * 23) * Math.sin(t * 3.1) + (Math.sin(t * 1.7) > 0.96 ? -0.4 : 0);
+  for (let i = 0; i < 3; i++) { const x = ((t * 14 + i * w * 0.4) % (w * 1.4)) - w * 0.2, y = h * (0.3 + i * 0.22); const fg = g.createRadialGradient(x, y, 0, x, y, M * 0.35); fg.addColorStop(0, 'rgba(200,210,225,0.10)'); fg.addColorStop(1, 'rgba(200,210,225,0)'); g.fillStyle = fg; g.fillRect(0, 0, w, h); }
+  g.save(); g.translate(w * 0.06, h * 0.78); g.rotate(-0.55); const bg = g.createLinearGradient(0, 0, M * 0.9, 0); bg.addColorStop(0, `rgba(255,236,170,${0.32 * flick})`); bg.addColorStop(1, 'rgba(255,236,170,0)'); g.fillStyle = bg; g.beginPath(); g.moveTo(0, -4); g.lineTo(M * 0.9, -M * 0.2); g.lineTo(M * 0.9, M * 0.2); g.lineTo(0, 4); g.closePath(); g.fill(); g.restore();
+  const pulse = 0.55 + 0.12 * Math.sin(t * 2.2), vg = g.createRadialGradient(w / 2, h / 2, M * 0.2, w / 2, h / 2, M * 0.75); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, `rgba(0,0,0,${pulse})`); g.fillStyle = vg; g.fillRect(0, 0, w, h);
+}
+
 // ------------------------------------------------------------------ Escena completa
 export interface MotionScene { title: string; sub?: string; text?: string; kw?: string; art?: string; pose?: string; prop?: string; cstyle?: string }
 export interface MotionOpts { pal: Palette; idx: number; total: number }
@@ -305,6 +346,7 @@ export function drawMotionScene(g: CanvasRenderingContext2D, w: number, h: numbe
   const u = Math.min(w, h) / 1080, portrait = h >= w * 0.95, a = pickArt(`${s.title} ${s.text ?? ''} ${s.kw ?? ''}`, o.idx, s.art);
   g.save(); const zoom = 1 + 0.05 * clamp(t / Math.max(d, 1)); g.translate(w / 2, h / 2); g.scale(zoom, zoom); g.translate(-w / 2, -h / 2); // Ken Burns suave
   background(g, w, h, t, o.pal, o.idx * 2.1);
+  if (o.pal.n === 'Niebla') horror(g, w, h, t);
   const defPose: Pose[] = ['explaining', 'surprised', 'intrigued', 'investigating', 'action'];
   const pose: Pose = isPose(s.pose) ? s.pose : defPose[o.idx % defPose.length];
   const prop: Prop = isProp(s.prop) ? s.prop : 'none';
@@ -320,7 +362,7 @@ export function drawMotionScene(g: CanvasRenderingContext2D, w: number, h: numbe
   if (pose === 'dialogue') {
     const CH2 = portrait ? Math.min(h * 0.4, w * 0.6) : h * 0.62, x1 = portrait ? w * 0.26 : w * 0.56, x2 = portrait ? w * 0.74 : w * 0.88, who = Math.sin(t * 1.3) > 0;
     drawCharacter(g, x1, feet, CH2, t, 'dialogue', { pal: o.pal, speak: speak && who ? 1 : 0, prop: 'none', style: cst, variant: o.idx, bubble: who ? BUBBLE.dialogue : null });
-    drawCharacter(g, x2, feet, CH2, t, 'dialogue', { pal: o.pal, speak: speak && !who ? 1 : 0, prop: 'none', style: cst === 'casual' ? 'hoodie' : 'casual', variant: o.idx + 2, mirror: true, delay: 0.25, alt: true, bubble: !who ? '¡No me digas!' : null });
+    drawCharacter(g, x2, feet, CH2, t, 'dialogue', { pal: o.pal, speak: speak && !who ? 1 : 0, prop: 'none', style: cst === 'casual' ? 'hoodie' : 'casual', variant: o.idx + 2, mirror: true, delay: 0.25, alt: true, bubble: !who ? '¡Cuéntame más!' : null });
     if (prop !== 'none') drawProp(g, prop, (x1 + x2) / 2, feet - CH2 * 0.62 + Math.sin(t * 2) * CH2 * 0.02, CH2 * 0.42, t, o.pal, false);
   } else {
     drawCharacter(g, portrait ? w * 0.28 : w * 0.58, feet, CH, t, pose, { pal: o.pal, speak, prop, propAt: propBox, style: cst, variant: o.idx, bubble: BUBBLE[pose], thought: pose === 'intrigued' });

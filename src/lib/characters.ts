@@ -15,7 +15,7 @@ export const isPose = (x: unknown): x is Pose => POSES.includes(x as Pose);
 export const isStyle = (x: unknown): x is CharStyle => STYLES.includes(x as CharStyle);
 export const isProp = (x: unknown): x is Prop => PROPS.includes(x as Prop);
 const HELD = new Set<Prop>(['flashlight', 'magnifier', 'beaker', 'trophy', 'controller', 'book', 'coffee']);
-export const BUBBLE: Record<Pose, string> = { explaining: '¿Sabías que…?', intrigued: 'Mmm… ¿y si…?', surprised: '¡¿QUÉ?!', investigating: '¿Qué es esto?', action: '¡Cuidado!', dialogue: '¿Lo sabías?' };
+export const BUBBLE: Record<Pose, string> = { explaining: '¡Mira esto!', intrigued: 'Mmm…', surprised: '¡¿QUÉ?!', investigating: '¿Qué es esto?', action: '¡Cuidado!', dialogue: '¿Me sigues?' };
 /** Vestuario por defecto según el tema detectado. */
 export function styleFor(text: string): CharStyle {
   if (/resident|biohazard|zombi|terror|miedo|umbrella|survival|soldado|guerra|militar|t[aá]ctic/i.test(text)) return 'tactical';

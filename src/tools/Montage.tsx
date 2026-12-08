@@ -16,7 +16,7 @@ import { elevenTTS, geminiTTS, llmJSON, openaiTTS, useAiStatus } from '../lib/ap
 import { GEMINI_VOICES, ELEVEN_DEFAULT, ELEVEN_PREMADE, getSettings, hasLLMKey, llmProviderNow, premadeVoiceOr, useSettings } from '../lib/settings';
 import { runFor, startRecording } from '../lib/recorder';
 import { registerAgent } from '../lib/agents';
-import { PHASES, acceptStale, addSuggestion, getProject, isStale, lockReason, markDone, resetProject, setCur, setPhase, useP, useProject, userContext, type MScene, type PhaseId as PId } from '../lib/project';
+import { PHASES, acceptStale, addSuggestion, getProject, isStale, lockReason, markDone, resetProject, setCur, setPhase, useP, useProject, userContext, type MScene, type Focus, type PhaseId as PId } from '../lib/project';
 import SuggestPanel from '../components/SuggestPanel';
 import { BlobVideo } from '../components/SafeVideo';
 import { refinePhase } from '../lib/suggest';
@@ -24,6 +24,8 @@ import PhaseMonitor, { type PhaseView } from '../components/PhaseMonitor';
 import { ApiError, explainError, logAdd, logClear } from '../lib/log';
 import { localKeywords } from '../lib/providers';
 import { analyzeLocal, CATEGORIES } from '../lib/structurer';
+import { orchestratorPrompt } from '../lib/orchestratorPrompt';
+import { FOCUS_LABEL, FOCUS_HINT, FOCUS_PAL } from '../lib/intents';
 import { POSES, PROPS, STYLES, POSE_LABEL, PROP_LABEL, STYLE_LABEL, isPose, isProp, isStyle } from '../lib/characters';
 import { startDictation, dictationSupported } from '../lib/nativeSpeech';
 import { ENG_LABEL, engineChain, fetchClip, pool, type Eng } from '../lib/footage';
@@ -32,6 +34,18 @@ import { hasAIVideo, setSettings } from '../lib/settings';
 
 const topicOf = (t: string) => t.trim().split(/\s+/).slice(0, 5).join(' ');
 const wc = (s: string) => s.split(/\s+/).filter(Boolean).length;
+/** Caché en memoria de locuciones ya generadas: clave `${motor}_${voz}_${texto}`. Editar una sola escena solo regenera esa. */
+const ttsCache = new Map<string, AudioBuffer>();
+const waitMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** Reintenta ante HTTP 429/503 con esperas cortas (1,5 s y 3 s). */
+async function retryTts<T>(fn: () => Promise<T>): Promise<T> {
+  for (let a = 0; ; a++) { try { return await fn(); } catch (e: any) { if ((e?.status === 429 || e?.status === 503) && a < 2) { await waitMs(a === 0 ? 1500 : 3000); continue; } throw e; } }
+}
+/** Ejecuta tareas en paralelo con un máximo de `limit` simultáneas (Promise.all sobre un pool); falla con el primer error. */
+async function runPool(tasks: (() => Promise<unknown>)[], limit: number) {
+  let next = 0; const worker = async () => { while (next < tasks.length) { const t = tasks[next++]; await t(); } };
+  await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, worker));
+}
 const estDur = (s: MScene, rate: number) => Math.max(2.8, wc(s.text) / (2.6 * rate) + 0.9);
 const PAL_BY: [RegExp, number][] = [[/neón|neon|tecno|gaming|app/i, 0], [/viaje|playa|verano/i, 1], [/mar|agua/i, 2], [/natur|eco|verde/i, 3], [/empresa|negocio|startup|ventas/i, 4], [/lujo|oro|premium/i, 7], [/fitness|deporte|energ|oferta/i, 9], [/fiesta|música|musica|moda/i, 6]];
 const TR = 0.7; // duración de la transición entre escenas
@@ -93,7 +107,7 @@ export default function Montage({ active }: { active: boolean }) {
 
   useEffect(() => { pipe.current = { blobs: {}, clips: null, durs: null, music: null, audioEng: '' }; alt.current = { script: false, media: 0, audio: false, render: false }; setPhases(PHASES0.map((p) => ({ ...p }))); if (firstId.current) firstId.current = false; else setUi(P.script.scenes.length ? 1 : 0); }, [P.id]); // eslint-disable-line
   const setPh = (id: PhaseId, p: Partial<PhaseView>) => setPhases((ps) => ps.map((x) => (x.id === id ? { ...x, ...p } : x)));
-  const palIdx = () => PAL_BY.find(([r]) => r.test(S.current.idea))?.[1] ?? 6;
+  const palIdx = () => { const f = getProject().concept.focus ?? 'auto'; const cat = getProject().concept.category; const fp = f !== 'auto' ? FOCUS_PAL[f] : (FOCUS_PAL as Record<string, number>)[cat] ?? -1; return fp >= 0 ? fp : PAL_BY.find(([r]) => r.test(S.current.idea))?.[1] ?? 6; };
   const curPal = () => { const pi = getProject().style.pal; return PALETTES[pi >= 0 && pi < PALETTES.length ? pi : palIdx()]; };
   /** Motion graphics vectoriales locales (fondo animado + ilustración + tipografía cinética) */
   const fallbackFrame = (g: CanvasRenderingContext2D, i: number, lt: number, d: number) => {
@@ -150,7 +164,7 @@ export default function Montage({ active }: { active: boolean }) {
         const provName = prov === 'gemini' ? 'Gemini' : 'OpenAI'; eng = provName;
         try {
           const arts = Object.keys(ART_LABEL).join('|'), poses = POSES.join('|'), styles = STYLES.join('|'), props = PROPS.filter((x) => x !== 'none').join('|');
-          const r = await llmJSON(`Eres guionista de Reels virales verticales de 30 segundos y director de motion graphics con personajes "monigote" (stick figures expresivos). Recibes un TEMA concreto (por ejemplo "Resident Evil", "curiosidades de videojuegos", "historia", "ciencia"). Escribe SIEMPRE en español un guion de EXACTAMENTE 5 escenas con DATOS REALES, ESPECÍFICOS y SORPRENDENTES sobre ESE tema exacto: nombres propios, fechas, cifras, anécdotas de producción, curiosidades verificables. PROHIBIDO el relleno genérico ("hoy vamos a hablar de…", "hay algo fascinante…", "te lo explico en pocos minutos"). Si no estás seguro de un dato, no lo inventes: elige otro que sí conozcas. Estructura: 1) gancho con el dato más impactante, 2-4) tres curiosidades distintas y concretas, 5) cierre memorable con un dato o una frase redonda. Devuelve SOLO JSON: {"category":"etiqueta corta del tema","tone":"tono en 2-3 palabras","scenes":[{"narration":"locución natural, máx 26 palabras, con el dato concreto, escrita para ser LEÍDA EN VOZ ALTA: español conversacional con comas para respirar, puntos suspensivos (...) para pausas dramáticas, signos ¿? y ¡! donde haya pregunta o énfasis, frases cortas y largas alternadas. Escribe los números y años con letras (\"mil novecientos noventa y seis\", \"ciento cincuenta millones\", \"treinta mil grados\"), sin cifras ni símbolos, y las siglas como se pronuncian (\"PlayStation\", \"Capcom\", \"i-a\" para IA). Sin abreviaturas ni paréntesis","title":"titular en pantalla, máx 5 palabras, llamativo","sub":"2-3 palabras","art":"una de: ${arts}","characterPose":"una de: ${poses} (explaining=explica señalando un diagrama flotante, intrigued=mano en la barbilla ante un misterio, surprised=giro o dato de terror, investigating=sostiene un objeto al frente, action=postura dinámica de peligro o urgencia, dialogue=dos personajes conversando, ideal para el cierre)","characterStyle":"una de: ${styles} (tactical=chaleco táctico para terror/Resident Evil/acción, labcoat=bata para ciencia y espacio, hoodie=sudadera para tecnología/videojuegos/productividad, trench=gabardina para misterio, historia y cine, casual=camiseta para el resto)","sceneProp":"una de: ${props}, o none. Elige un objeto del tema: linterna/biohazard/paraguas para terror o Resident Evil, mando para videojuegos, lupa o interrogantes para misterios, átomo o probeta para ciencia, cerebro o engranajes para psicología y tecnología, trofeo o gráfico para logros, claqueta para cine, luna para espacio, libro para historia","keywords":"2-3 English words"}]}`, `TEMA: ${text}` + (userContext() ? '\n' + userContext() : ''), { temperature: 0.9 });
+          const r = await llmJSON(orchestratorPrompt(getProject().concept.focus ?? 'auto', { arts, poses, styles, props }), `PETICIÓN DEL USUARIO: ${text}` + (userContext() ? '\n' + userContext() : ''), { temperature: 0.9 });
           const arr = (r.scenes ?? r.escenas ?? r); if (!Array.isArray(arr) || !arr.length) throw new Error('La IA no devolvió escenas');
           sc = arr.slice(0, 8).map((x: any, i: number) => ({ id: Math.random().toString(36).slice(2), text: String(x.narration ?? x.narracion ?? ''), title: String(x.title ?? x.titulo ?? ''), sub: String(x.sub ?? ''), cat: (i === 0 ? 'intro' : 'text') as CatId, art: ART_LABEL[x.art as keyof typeof ART_LABEL] ? String(x.art) : undefined, pose: isPose(x.characterPose) ? x.characterPose : undefined, prop: isProp(x.sceneProp) ? x.sceneProp : undefined, cstyle: isStyle(x.characterStyle) ? x.characterStyle : undefined, kw: x.keywords ? String(x.keywords) : undefined }));
           cat = String(r.category ?? ''); tone = String(r.tone ?? '');
@@ -162,7 +176,7 @@ export default function Montage({ active }: { active: boolean }) {
           app.toast('❌ ' + detail.slice(0, 90)); throw new Error(detail);
         }
       } else {
-        const a = analyzeLocal(text, undefined); sc = a.scenes; cat = a.category; tone = a.tone; eng = a.engine;
+        const a = analyzeLocal(text, undefined, getProject().concept.focus ?? 'auto'); sc = a.scenes; cat = a.category; tone = a.tone; eng = a.engine;
         if (!prov) { app.toast('Sin clave de IA: uso el generador offline de curiosidades'); logAdd('warn', 'montage', 'No hay clave de Gemini/OpenAI guardada en Ajustes: storyboard creado con el generador offline (curiosidades por tema)'); }
         else logAdd('info', 'montage', 'Generador offline elegido manualmente (hay clave de IA, pero esta vez no se usa)');
       }
@@ -221,16 +235,24 @@ export default function Montage({ active }: { active: boolean }) {
     const name = ENGN[eng];
     setPh('audio', { state: 'run', err: undefined, engine: name, detail: 'generando…' }); logAdd('info', 'montage', `Voz con motor: ${name}`, name);
     if (eng === 'none') logAdd('warn', 'montage', 'Sin locución: no hay voz disponible o está desactivada (no se usan sonidos sintéticos)');
-    const clips: (AudioBuffer | null)[] = []; const durs: number[] = [];
-    for (let i = 0; i < sc.length; i++) {
-      if (eng === 'none') { clips.push(null); durs.push(estDur(sc[i], rt)); }
-      else {
+    const clips: (AudioBuffer | null)[] = new Array(sc.length).fill(null); const durs: number[] = new Array(sc.length).fill(0);
+    if (eng === 'none') sc.forEach((s0, i) => { durs[i] = estDur(s0, rt); });
+    else if (eng === 'native') { // el motor de Android sintetiza en cola: se mantiene secuencial
+      for (let i = 0; i < sc.length; i++) {
         let b: AudioBuffer;
-        try { b = eng === 'native' ? await nativeSpeak(sc[i].text, lg, rt, S.current.pitch, S.current.nativeVoice) : await decode(await ttsBlob(sc[i].text, eng, i)); }
-        catch (e: any) { if (e instanceof ApiError) throw e; throw new ApiError('tts', `${name}: ${e?.message ?? e}`, undefined, name); }
-        clips.push(b); durs.push(Math.max(2.6, b.duration + 0.9));
+        try { b = await nativeSpeak(sc[i].text, lg, rt, S.current.pitch, S.current.nativeVoice); } catch (e: any) { if (e instanceof ApiError) throw e; throw new ApiError('tts', `${name}: ${e?.message ?? e}`, undefined, name); }
+        clips[i] = b; durs[i] = Math.max(2.6, b.duration + 0.9); setPh('audio', { detail: `locución ${i + 1}/${sc.length}` }); setProg(0.3 + ((i + 1) / sc.length) * 0.2);
       }
-      setPh('audio', { detail: `locución ${i + 1}/${sc.length}` }); setProg(0.3 + ((i + 1) / sc.length) * 0.2);
+    } else { // Gemini / ElevenLabs / OpenAI: todas las escenas EN PARALELO, con caché en memoria y reintento ante 429/503
+      const stl = getProject().style; const voice = eng === 'gemini' ? stl.geminiVoice || 'Kore' : eng === 'eleven' ? premadeVoiceOr(getSettings().elevenVoice) : stl.oaVoice;
+      let done = 0, hits = 0; const n = sc.length; const tick = () => { setPh('audio', { detail: `Generando locuciones en paralelo (${done}/${n})...${hits ? ` · ${hits} desde caché` : ''}` }); setProg(0.3 + (done / n) * 0.2); }; tick();
+      const one = async (i: number) => {
+        const text = sc[i].text.trim(); const key = `${eng}_${voice}|${stl.delivery ?? 'dynamic'}|${stl.rate ?? 1}_${text}`; let b = ttsCache.get(key);
+        if (b) hits++;
+        else { try { b = await retryTts(async () => decode(await ttsBlob(sc[i].text, eng as 'gemini' | 'eleven' | 'openai', i))); } catch (e: any) { if (e instanceof ApiError) throw e; throw new ApiError('tts', `${name}: ${e?.message ?? e}`, undefined, name); } ttsCache.set(key, b); }
+        clips[i] = b; durs[i] = Math.max(2.6, b.duration + 0.9); done++; tick();
+      };
+      await runPool(sc.map((_, i) => () => one(i)), eng === 'gemini' ? 8 : 3);
     }
     const total = durs.reduce((a, b) => a + b, 0); const mname = getProject().style.musicName; setPh('audio', { detail: mname ? 'preparando música…' : 'sin música' });
     let music: AudioBuffer | null = null;
@@ -379,6 +401,9 @@ export default function Montage({ active }: { active: boolean }) {
           </div>
           {listening && <div className="flex items-center gap-2 text-sm font-bold text-red-300" role="status" aria-live="polite"><span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" /> Escuchando… habla ahora <span className="ml-auto text-[11px] font-normal text-zinc-400">toca el micro para parar</span></div>}
           {!dictationSupported() && <p className="text-[11px] text-zinc-500">El dictado por voz funciona en la app de Android.</p>}
+          <div><Label>Enfoque creativo <span className="text-zinc-500 normal-case font-normal">(opcional)</span></Label>
+            <div className="flex gap-2 overflow-x-auto pb-1" role="radiogroup" aria-label="Enfoque creativo">{(Object.keys(FOCUS_LABEL) as Focus[]).map((f) => <Pill key={f} on={(P.concept.focus ?? 'auto') === f} onClick={() => setPhase('concept', { focus: f })}>{FOCUS_LABEL[f]}</Pill>)}</div>
+            <p className="text-[11px] text-zinc-500 mt-1">{FOCUS_HINT[P.concept.focus ?? 'auto']}. Es solo una guía: puedes escribir cualquier cosa.</p></div>
           <Btn variant="soft" className="w-full min-h-[52px]" onClick={() => app.setSamplesOpen(true)}><Sparkles size={18} /> Elegir un ejemplo</Btn>
           {noAI ? <Note><b>Sin clave de IA:</b> «Analizar idea» usará el generador offline de curiosidades (videojuegos, cine, ciencia, espacio, psicología, historia). Para un guion redactado por IA con datos reales de tu tema, pega tu clave de Gemini u OpenAI en Ajustes (⚙) y pulsa «Probar conexión IA».</Note> : <Note tone="sky"><b>IA activa:</b> «Analizar idea» llamará a {llmProviderNow() === 'gemini' ? `Gemini (${st.geminiModel})` : `OpenAI (${st.openaiModel})`}{st.mode !== 'cloud' ? ' aunque estés en modo Local' : ''}.</Note>}
           {aiErrCard}

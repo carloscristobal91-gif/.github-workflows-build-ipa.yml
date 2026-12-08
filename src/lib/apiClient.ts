@@ -170,11 +170,12 @@ export function pcmToWav(pcm: Uint8Array, rate = 24000, ch = 1): Blob {
   v.setUint32(24, rate, true); v.setUint32(28, rate * ch * 2, true); v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, pcm.length, true);
   return new Blob([h, pcm as unknown as BlobPart], { type: 'audio/wav' });
 }
-export const GEMINI_STYLE_ES = 'Lee este texto en español de España con tono cercano, entusiasta, ritmo ágil de Reels y énfasis natural en las pausas y preguntas';
+export const GEMINI_STYLE_ES = 'Narra con tono cercano, ágil y natural en español de España';
+export const GEMINI_STYLE_CALM = 'Narra con tono sereno y pausado en español de España';
 /** Voz expresiva de Gemini (audio nativo) con tu clave de Gemini. Ante 503/429 reintenta 2 veces y luego prueba el modelo TTS de respaldo. */
 export async function geminiTTS(text: string, voiceName = 'Kore', o: { delivery?: 'dynamic' | 'calm' } = {}): Promise<Blob> {
   const s = getSettings(); const key = s.geminiKey; if (!key) throw new ApiError('nokey', 'Gemini: falta la API Key en Ajustes', undefined, 'Gemini');
-  const dir = o.delivery === 'calm' ? GEMINI_STYLE_ES.replace('ritmo ágil de Reels', 'ritmo pausado y sereno') : GEMINI_STYLE_ES;
+  const dir = o.delivery === 'calm' ? GEMINI_STYLE_CALM : GEMINI_STYLE_ES; // prefijo corto: menos latencia hasta el primer audio
   const prompt = `${dir}: ${text}`;
   const chain = [s.geminiTtsModel, 'gemini-2.5-pro-preview-tts'].filter((m, i, a) => m && a.indexOf(m) === i); let last: any;
   for (let mi = 0; mi < chain.length; mi++) {

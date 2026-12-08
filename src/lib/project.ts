@@ -4,6 +4,8 @@ import { useSyncExternalStore, type SetStateAction } from 'react';
 import type { CatId } from './blocks';
 import type { Aspect } from '../types';
 
+/** Enfoque creativo opcional (guía, nunca restricción). */
+export type Focus = 'auto' | 'negocio' | 'historia' | 'ficcion' | 'explicativo' | 'curiosidades' | 'reflexion';
 export type PhaseId = 'concept' | 'script' | 'style' | 'generate' | 'export';
 export const PHASES: { id: PhaseId; label: string; short: string }[] = [
   { id: 'concept', label: 'Concepto', short: 'Idea' }, { id: 'script', label: 'Guion y escenas', short: 'Guion' }, { id: 'style', label: 'Estilo, voz y música', short: 'Estilo' },
@@ -14,7 +16,7 @@ export interface Suggestion { text: string; at: number; source: 'chip' | 'user' 
 interface Meta { rev: number; basedOn: number; done: boolean; suggestions: Suggestion[] }
 export interface Project {
   v: 1; id: string; sampleId?: string; cur: PhaseId;
-  concept: Meta & { idea: string; title: string; aspect: Aspect; tone: string; category: string; analyzed: string };
+  concept: Meta & { focus: Focus; idea: string; title: string; aspect: Aspect; tone: string; category: string; analyzed: string };
   script: Meta & { scenes: MScene[]; topic: string };
   style: Meta & { grade: 'none' | 'cine' | 'doc' | 'moody' | 'vivid'; trans: 'cross' | 'zoom'; captions: boolean; musicName: string; pal: number; musicVol: number; duck: boolean; duckLevel: number; engine: 'auto' | 'gemini' | 'eleven' | 'openai' | 'native' | 'none'; lang: string; rate: number; oaVoice: string; nativeVoice: string; pitch: number; look: string; delivery: 'dynamic' | 'calm'; geminiVoice: string };
   generate: Meta & { videoId?: string; engine?: string; seconds?: number; lowBitrate: boolean };
@@ -23,7 +25,7 @@ export interface Project {
 const meta = (): Meta => ({ rev: 0, basedOn: 0, done: false, suggestions: [] });
 export const emptyProject = (): Project => ({
   v: 1, id: Math.random().toString(36).slice(2), cur: 'concept',
-  concept: { ...meta(), idea: '', title: '', aspect: '9:16', tone: '', category: '', analyzed: '' },
+  concept: { ...meta(), focus: 'auto', idea: '', title: '', aspect: '9:16', tone: '', category: '', analyzed: '' },
   script: { ...meta(), scenes: [], topic: '' },
   style: { ...meta(), grade: 'cine', trans: 'cross', captions: true, musicName: '', pal: -1, musicVol: 0.45, duck: true, duckLevel: 0.25, engine: 'auto', lang: 'es', rate: 1, oaVoice: 'nova', nativeVoice: '', pitch: 1, look: '', delivery: 'dynamic', geminiVoice: 'Kore' },
   generate: { ...meta(), lowBitrate: false },

@@ -8,7 +8,7 @@ import { motionThumb } from '../lib/motion';
 /** Selector visual de plantillas: miniaturas generadas con el mismo motor vectorial local que renderiza el vídeo. */
 export default function SamplesSheet() {
   const app = useApp();
-  const thumbs = useMemo(() => (app.samplesOpen ? TEMPLATES.map((t) => { try { const s = t.scenes[0]; return motionThumb({ title: s.title, sub: s.sub, text: s.text, art: s.art }, paletteOf(t.pal), 135, 240, 2.2); } catch { return ''; } }) : []), [app.samplesOpen]);
+  const thumbs = useMemo(() => (app.samplesOpen ? TEMPLATES.map((t) => { try { const s = t.scenes[0]; return motionThumb({ title: s.title, sub: s.sub, text: s.text, art: s.art, pose: s.pose, prop: s.prop, cstyle: s.cstyle }, paletteOf(t.pal), 135, 240, 2.2); } catch { return ''; } }) : []), [app.samplesOpen]);
   const pick = (id: string) => { const t = TEMPLATES.find((x) => x.id === id)!; applyTemplate(t); app.setSamplesOpen(false); app.setTab('montage'); app.toast(`✓ Plantilla «${t.title}» cargada. Revisa las escenas y genera cuando quieras`); };
   return (
     <BottomSheet open={app.samplesOpen} onClose={() => app.setSamplesOpen(false)} title="Ejemplos para empezar" tall>

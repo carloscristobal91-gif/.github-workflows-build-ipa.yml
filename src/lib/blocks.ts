@@ -11,6 +11,11 @@ export const PALETTES: Palette[] = [
   { n: 'Oro', a: '#3b2a05', b: '#0a0700', acc: '#fbbf24', txt: '#fff7e0' },
   { n: 'Menta', a: '#0f766e', b: '#042f2e', acc: '#5eead4', txt: '#f0fdfa' },
   { n: 'Energía', a: '#b91c1c', b: '#1a0505', acc: '#fb923c', txt: '#ffffff' },
+  // Paletas por ánimo del tema (se eligen solas según el enfoque)
+  { n: 'Artesano', a: '#8a5524', b: '#2b180b', acc: '#f6d7a7', txt: '#fff8ec' },
+  { n: 'Niebla', a: '#323c48', b: '#07090d', acc: '#ffd35a', txt: '#eef2f6' },
+  { n: 'Cobalto', a: '#0c4c93', b: '#021b30', acc: '#2dd4bf', txt: '#ffffff' },
+  { n: 'Coral', a: '#4f46e5', b: '#1b1646', acc: '#ff7a6b', txt: '#ffffff' },
 ];
 
 export type CatId = 'intro' | 'text' | 'lower' | 'trans' | 'social' | 'cta' | 'subs' | 'corp' | 'bg';
