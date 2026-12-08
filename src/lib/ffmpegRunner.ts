@@ -1,6 +1,9 @@
 import { FFmpeg } from '@ffmpeg/ffmpeg';
-import coreURL from '@ffmpeg/core?url';
-import wasmURL from '@ffmpeg/core/wasm?url';
+import { toBlobURL } from '@ffmpeg/util';
+
+// El núcleo (~32 MB) NO se empaqueta: se descarga bajo demanda desde un CDN y el navegador/WebView lo cachea.
+const CORE_VER = '0.12.10';
+const CDNS = [`https://cdn.jsdelivr.net/npm/@ffmpeg/core@${CORE_VER}/dist/esm`, `https://unpkg.com/@ffmpeg/core@${CORE_VER}/dist/esm`];
 
 let ff: FFmpeg | null = null;
 let loading: Promise<FFmpeg> | null = null;
@@ -10,16 +13,20 @@ let progSink: (p: number) => void = () => {};
 
 /** Carga ffmpeg.wasm (núcleo single-thread: no requiere SharedArrayBuffer ni cabeceras COOP/COEP). */
 export function loadFF(): Promise<FFmpeg> {
-  if (failed) return Promise.reject(new Error(failed));
   if (ff) return Promise.resolve(ff);
   if (!loading) {
     loading = (async () => {
       const f = new FFmpeg();
       f.on('log', ({ message }) => logSink(message));
       f.on('progress', ({ progress }) => progSink(Math.max(0, Math.min(1, progress))));
-      await f.load({ coreURL, wasmURL });
-      ff = f;
-      return f;
+      let lastErr: unknown;
+      for (const base of CDNS) {
+        try {
+          await f.load({ coreURL: await toBlobURL(`${base}/ffmpeg-core.js`, 'text/javascript'), wasmURL: await toBlobURL(`${base}/ffmpeg-core.wasm`, 'application/wasm') });
+          ff = f; return f;
+        } catch (e) { lastErr = e; }
+      }
+      throw new Error('No se pudo descargar ffmpeg.wasm del CDN (¿sin conexión?): ' + String((lastErr as any)?.message ?? lastErr));
     })().catch((e) => { failed = String(e?.message || e); loading = null; throw e; });
   }
   return loading;

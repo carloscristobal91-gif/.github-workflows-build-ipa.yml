@@ -72,16 +72,31 @@ export async function mediaDuration(blob: Blob): Promise<number> {
 }
 
 export function download(blob: Blob, name: string) {
+  if (Capacitor.isNativePlatform()) { void nativeShare(blob, name); return; }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 export async function shareOrDownload(blob: Blob, name: string): Promise<'shared' | 'downloaded'> {
+  if (await nativeShare(blob, name)) return 'shared';
   const f = new File([blob], name, { type: blob.type });
   if (navigator.canShare?.({ files: [f] })) {
     try { await navigator.share({ files: [f], title: name }); return 'shared'; } catch (e: any) { if (e?.name === 'AbortError') return 'shared'; }
   }
   download(blob, name);
   return 'downloaded';
+}
+
+// ---- Integración nativa (Capacitor/Android): los WebView no descargan blobs ni comparten archivos con <a download> ----
+import { Capacitor } from '@capacitor/core';
+async function nativeShare(blob: Blob, name: string): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false;
+  try {
+    const [{ Filesystem, Directory }, { Share }] = await Promise.all([import('@capacitor/filesystem'), import('@capacitor/share')]);
+    const data: string = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
+    const f = await Filesystem.writeFile({ path: name, data, directory: Directory.Cache });
+    await Share.share({ title: name, url: f.uri, dialogTitle: 'Guardar o compartir' });
+    return true;
+  } catch (e: any) { if (/cancel/i.test(String(e?.message))) return true; return false; }
 }
