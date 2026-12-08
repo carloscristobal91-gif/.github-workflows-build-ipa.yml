@@ -36,6 +36,7 @@ import { FOCUS_LABEL, FOCUS_HINT, FOCUS_PAL } from '../lib/intents';
 import { POSES, PROPS, STYLES, POSE_LABEL, PROP_LABEL, STYLE_LABEL, isPose, isProp, isStyle } from '../lib/characters';
 import { startDictation, dictationSupported } from '../lib/nativeSpeech';
 import { ENG_LABEL, engineChain, fetchClip, pool, type Eng } from '../lib/footage';
+import { drawFotonovelaScene } from '../lib/fotonovela';
 import { drawPollCard } from '../lib/poll';
 import { GRADES, captionAt, drawCover, finish, kenBurns, loadVisual, popCaption, ratioOf, transition, type GradeId, type Visual } from '../lib/compose';
 import { hasAIVideo, setSettings } from '../lib/settings';
@@ -119,7 +120,8 @@ export default function Montage({ active }: { active: boolean }) {
   const curPal = () => { const pi = getProject().style.pal; return PALETTES[pi >= 0 && pi < PALETTES.length ? pi : palIdx()]; };
   /** Motion graphics vectoriales locales (fondo animado + ilustración + tipografía cinética) */
   const fallbackFrame = (g: CanvasRenderingContext2D, i: number, lt: number, d: number) => {
-    const s = S.current.scenes[i]; drawMotionScene(g, w, h, lt, d, { title: s.title || s.text.split(/\s+/).slice(0, 5).join(' '), sub: s.sub, text: s.text, kw: s.kw, art: s.art, pose: s.pose, prop: s.prop, cstyle: s.cstyle, characters: s.characters, backdropType: s.backdropType, speechBubble: s.speechBubble ?? null, fiction: ['historia', 'ficcion'].includes(getProject().concept.focus ?? '') || ['horror_suspense', 'mystery_lore'].includes(getProject().concept.mood), mood: getProject().concept.mood }, { pal: curPal(), idx: i, total: S.current.scenes.length });
+    const s = S.current.scenes[i]; if (getProject().style.fotonovela) { drawFotonovelaScene(g, w, h, lt, d, { title: s.title || s.text.split(/\s+/).slice(0, 5).join(' '), sub: s.sub, text: s.text, kw: s.kw, art: s.art, pose: s.pose, prop: s.prop, cstyle: s.cstyle, characters: s.characters, backdropType: s.backdropType, speechBubble: s.speechBubble ?? null, cartela: s.cartela, focus: getProject().concept.focus, fiction: ['historia', 'ficcion'].includes(getProject().concept.focus ?? '') || ['horror_suspense', 'mystery_lore'].includes(getProject().concept.mood), mood: getProject().concept.mood }, { pal: curPal(), idx: i, total: S.current.scenes.length }); return; }
+    drawMotionScene(g, w, h, lt, d, { title: s.title || s.text.split(/\s+/).slice(0, 5).join(' '), sub: s.sub, text: s.text, kw: s.kw, art: s.art, pose: s.pose, prop: s.prop, cstyle: s.cstyle, characters: s.characters, backdropType: s.backdropType, speechBubble: s.speechBubble ?? null, fiction: ['historia', 'ficcion'].includes(getProject().concept.focus ?? '') || ['horror_suspense', 'mystery_lore'].includes(getProject().concept.mood), mood: getProject().concept.mood }, { pal: curPal(), idx: i, total: S.current.scenes.length });
   };
 
   // Composición de un fotograma: metraje real + Ken Burns + transición + grading + subtítulos CapCut
@@ -137,8 +139,10 @@ export default function Montage({ active }: { active: boolean }) {
       else { g.save(); g.globalAlpha = o.alpha; fallbackFrame(g, k, ltk, durs[k]); g.restore(); }
     };
     g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
-    if (i > 0 && lt < TR && !vis[i - 1] && !vis[i]) motionTransition(g, w, h, lt / TR, transFor(i), () => fallbackFrame(g, i - 1, durs[i - 1] + lt, durs[i - 1]), () => fallbackFrame(g, i, lt, d), curPal().acc);
-    else if (i > 0 && lt < TR) transition(g, w, h, S.current.trans, lt / TR, (o) => one(i - 1, durs[i - 1] + lt, o), (o) => one(i, lt, o));
+    const foto = getProject().style.fotonovela, TRf = foto ? (i % 2 ? 0.35 : 0) : TR; // fotonovela: corte seco o fundido corto, nunca deslizamientos
+    if (foto && i > 0 && lt < TRf && !vis[i - 1] && !vis[i]) motionTransition(g, w, h, lt / TRf, 'cross', () => fallbackFrame(g, i - 1, durs[i - 1] + lt, durs[i - 1]), () => fallbackFrame(g, i, lt, d), curPal().acc);
+    else if (i > 0 && lt < TR && !foto && !vis[i - 1] && !vis[i]) motionTransition(g, w, h, lt / TR, transFor(i), () => fallbackFrame(g, i - 1, durs[i - 1] + lt, durs[i - 1]), () => fallbackFrame(g, i, lt, d), curPal().acc);
+    else if (i > 0 && lt < TRf) transition(g, w, h, S.current.trans, lt / TR, (o) => one(i - 1, durs[i - 1] + lt, o), (o) => one(i, lt, o));
     else one(i, lt, { zoomMul: 1, blur: 0, alpha: 1 });
     if (vis[i] || vis.some(Boolean)) finish(g, w, h, grade, frameNo.current);
     const s = sc[i];
@@ -215,7 +219,7 @@ export default function Montage({ active }: { active: boolean }) {
           sc = arr.slice(0, 8).map((x: any, i: number) => ({ id: Math.random().toString(36).slice(2), text: String(x.narration ?? x.narracion ?? ''), title: String(x.title ?? x.titulo ?? ''), sub: String(x.sub ?? ''), cat: (i === 0 ? 'intro' : 'text') as CatId, art: ART_LABEL[x.art as keyof typeof ART_LABEL] ? String(x.art) : undefined, pose: isPose(x.characterPose) ? x.characterPose : undefined, prop: isProp(x.sceneProp) ? x.sceneProp : undefined, cstyle: isStyle(x.characterStyle) ? x.characterStyle : undefined, kw: x.keywords ? String(x.keywords) : undefined }));
           cat = String(r.category ?? ''); tone = String(r.tone ?? ''); if (!cont && isMood(r.mood)) mood = r.mood; summary = String(r.summary ?? ''); plot = String(r.plotState ?? ''); aiOpts = Array.isArray(r.options) ? r.options.map((x: any) => String(x).slice(0, 60)).filter(Boolean).slice(0, 3) : [];
           if (Array.isArray(r.characters) && r.characters.length) roster = r.characters.slice(0, 3).map((c: any, k: number) => normChar(c, k)); else if (!roster.length) roster = defaultCharacters(text, mood);
-          sc.forEach((x, i) => { const ai: any = arr[i]; x.vocalDirection = String(ai?.vocalDirection ?? '') || defaultVocal(mood, i); x.characters = roster; x.backdropType = isBackdrop(ai?.backdropType) ? ai.backdropType : inferBackdrop(`${x.text} ${x.title}`, mood, i); x.speechBubble = ai && 'speechBubble' in ai ? (typeof ai.speechBubble === 'string' && ai.speechBubble.trim() && ai.speechBubble !== 'null' ? ai.speechBubble.trim().slice(0, 32) : null) : bubbleFor(x.text, x.pose, i); });
+          sc.forEach((x, i) => { const ai: any = arr[i]; x.vocalDirection = String(ai?.vocalDirection ?? '') || defaultVocal(mood, i); x.characters = roster; x.cartela = typeof ai?.cartela === 'string' ? ai.cartela.trim().slice(0, 90) : undefined; x.backdropType = isBackdrop(ai?.backdropType) ? ai.backdropType : inferBackdrop(`${x.text} ${x.title}`, mood, i); x.speechBubble = ai && 'speechBubble' in ai ? (typeof ai.speechBubble === 'string' && ai.speechBubble.trim() && ai.speechBubble !== 'null' ? ai.speechBubble.trim().slice(0, 32) : null) : bubbleFor(x.text, x.pose, i); });
         } catch (e: any) {
           const ex = explainError(e, provName); const raw = String(e?.message ?? e);
           logAdd('error', 'montage', `Analizar idea · ${provName} falló: ${raw}`, provName);
@@ -238,7 +242,7 @@ export default function Montage({ active }: { active: boolean }) {
   // ---------- Fase 2: clips (IA Cloud → Pexels → Pixabay → local)
   const mediaPhase = async () => {
     { const mo = getProject().concept.mood; setStockDark(mo === 'horror_suspense' || mo === 'mystery_lore' || /noche|oscur|niebla|terror|sombr|tormenta|miedo|nocturn/i.test(S.current.scenes.map((x) => x.text).join(' '))); }
-    const sc = S.current.scenes; const chain = engineChain(); const eng = chain[Math.min(alt.current.media, chain.length - 1)]; const ratio = ratioOf(S.current.aspect); const cur = getSettings();
+    const sc = S.current.scenes; const chain = engineChain(); const eng = getProject().style.fotonovela ? 'local' as const : chain[Math.min(alt.current.media, chain.length - 1)]; const ratio = ratioOf(S.current.aspect); const cur = getSettings();
     setPh('media', { state: 'run', err: undefined, engine: ENG_LABEL[eng], detail: 'preparando…' }); logAdd('info', 'montage', `Obtención de clips con motor: ${ENG_LABEL[eng]}`, ENG_LABEL[eng]);
     if (eng === 'local') {
       if (cur.mode !== 'cloud') logAdd('warn', 'montage', 'Modo Local activo: sin llamadas de red. Activa «Modo API Cloud» en Ajustes para usar clips reales (Pexels/IA).');
@@ -543,8 +547,9 @@ export default function Montage({ active }: { active: boolean }) {
           <div>
             <Label>Tipo de imágenes</Label>
             <div className="grid grid-cols-2 gap-2">
-              <button onClick={() => setSettings({ footage: 'local' })} className={`min-h-[72px] rounded-2xl p-3 text-left border-2 ${modeSel === 'local' ? 'border-brand bg-brand/10' : 'border-transparent bg-ink-700'}`}><span className="block font-bold text-sm">🎨 Animación Ilustrada Local</span><span className="block text-[11px] text-zinc-400">Sin claves · funciona sin internet</span></button>
-              <button onClick={() => setSettings({ footage: 'pixabay' })} className={`min-h-[72px] rounded-2xl p-3 text-left border-2 ${modeSel === 'pix' ? 'border-brand bg-brand/10' : 'border-transparent bg-ink-700'}`}><span className="block font-bold text-sm">🎬 Clips Reales Pixabay</span><span className="block text-[11px] text-zinc-400">Vídeos de stock · necesita clave</span></button>
+              <button onClick={() => { setPhase('style', { fotonovela: true }, false); setSettings({ footage: 'local' }); }} className={`min-h-[72px] rounded-2xl p-3 text-left border-2 col-span-2 ${P.style.fotonovela ? 'border-brand bg-brand/10' : 'border-transparent bg-ink-700'}`}><span className="block font-bold text-sm">📰 Fotonovela</span><span className="block text-[11px] text-zinc-400">Viñetas de novela gráfica con cartelas y bocadillos · sin claves</span></button>
+              <button onClick={() => { setPhase('style', { fotonovela: false }, false); setSettings({ footage: 'local' }); }} className={`min-h-[72px] rounded-2xl p-3 text-left border-2 ${modeSel === 'local' && !P.style.fotonovela ? 'border-brand bg-brand/10' : 'border-transparent bg-ink-700'}`}><span className="block font-bold text-sm">🎨 Ilustración / Personajes</span><span className="block text-[11px] text-zinc-400">Sin claves · funciona sin internet</span></button>
+              <button onClick={() => { setPhase('style', { fotonovela: false }, false); setSettings({ footage: 'pixabay' }); }} className={`min-h-[72px] rounded-2xl p-3 text-left border-2 ${modeSel === 'pix' && !P.style.fotonovela ? 'border-brand bg-brand/10' : 'border-transparent bg-ink-700'}`}><span className="block font-bold text-sm">🎬 Realista / Metraje (Pixabay)</span><span className="block text-[11px] text-zinc-400">Vídeos de stock · necesita clave</span></button>
             </div>
             {modeSel === 'pix' && !pixOk && <div className="mt-2 space-y-2"><Note>Para usar clips de Pixabay necesitas activar el <b>Modo API Cloud</b> y pegar tu clave de Pixabay en Ajustes. Mientras tanto se usará la animación ilustrada.</Note><Btn variant="soft" className="w-full" onClick={() => app.setSettingsOpen(true)}><Settings size={16} /> Abrir Ajustes</Btn></div>}
             {modeSel === 'other' && <p className="text-[11px] text-zinc-500 mt-1.5">Ahora se usa el origen avanzado elegido en Ajustes: {engineChain().map((e) => ENG_LABEL[e]).join(' → ')}.</p>}
