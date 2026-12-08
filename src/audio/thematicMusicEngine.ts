@@ -97,3 +97,25 @@ export function previewTheme(theme: MusicTheme, secs = 3, vol = 0.22): () => voi
   const id = window.setTimeout(() => { try { ac.close(); } catch { /* */ } }, secs * 1000 + 600);
   return () => { clearTimeout(id); try { ac.close(); } catch { /* */ } };
 }
+
+// ---------------------------------------------------------------- Efectos de sonido cinematográficos (sintetizados; mismo resultado en vivo y offline)
+export type SfxKind = 'whoosh' | 'thunder' | 'lock' | 'sting';
+export interface SfxEv { at: number; kind: SfxKind }
+/** Programa efectos sutiles (whoosh de transición, trueno suave, click metálico de cerrojo, sting dramático) a partir de t0. `theme` ajusta el sting. */
+export function scheduleSfx(c: BaseAudioContext, dest: AudioNode, events: SfxEv[], theme: MusicTheme | null, vol = 1, t0 = 0) {
+  if (!events.length) return; const r = prng(90210), n = Math.floor(c.sampleRate * 2.5), nb = c.createBuffer(1, n, c.sampleRate), nd = nb.getChannelData(0); for (let i = 0; i < n; i++) nd[i] = r() * 2 - 1;
+  const out = c.createGain(); out.gain.value = 0.55 * vol; out.connect(dest);
+  const noise = (t: number, dur: number, type: BiquadFilterType, f0: number, f1: number, v: number, a = 0.01, q = 0.8) => { const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = nb; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(f); f.connect(g); g.connect(out); s.start(t, r() * 0.8, dur + 0.05); };
+  const osc = (t: number, type: OscillatorType, f0: number, f1: number, dur: number, v: number, a = 0.005, lp = 0) => { const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); let node: AudioNode = o; if (lp) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; o.connect(f); node = f; } node.connect(g); g.connect(out); o.start(t); o.stop(t + dur + 0.05); };
+  for (const e of events) {
+    const t = t0 + e.at;
+    if (e.kind === 'whoosh') { noise(t, 0.42, 'bandpass', 500, 3800, 0.6, 0.14, 1.2); noise(t + 0.2, 0.3, 'bandpass', 3800, 700, 0.25, 0.02, 1.0); }
+    else if (e.kind === 'thunder') { noise(t, 2.1, 'lowpass', 260, 50, 0.9, 0.08, 0.6); noise(t + 0.35, 1.4, 'lowpass', 180, 45, 0.55, 0.1, 0.6); osc(t, 'sine', 62, 30, 1.8, 0.5, 0.05); }
+    else if (e.kind === 'lock') { noise(t, 0.035, 'highpass', 4200, 4200, 0.6, 0.002, 0.7); osc(t, 'square', 2300, 1500, 0.05, 0.12, 0.002, 4000); osc(t + 0.01, 'sine', 140, 70, 0.14, 0.35, 0.003); noise(t + 0.13, 0.04, 'highpass', 3200, 3200, 0.5, 0.002, 0.7); osc(t + 0.13, 'square', 1700, 1000, 0.06, 0.1, 0.002, 3500); osc(t + 0.14, 'sine', 100, 55, 0.2, 0.4, 0.003); }
+    else {
+      const tn = theme === 'telenovela_drama'; const A = tn ? [52, 59, 64, 71] : [40, 46, 52, 58]; const B = tn ? [53, 60, 65, 72] : [41, 47, 53, 59];
+      for (const [hit, notes, dur] of [[0, A, 0.55], [0.5, B, 1.4]] as [number, number[], number][]) for (const m of notes) { osc(t + hit, 'sawtooth', mtof(m), mtof(m) * 0.995, dur, 0.1, 0.02, tn ? 1500 : 900); osc(t + hit, 'triangle', mtof(m + 12), mtof(m + 12), dur, 0.05, 0.02, 2200); }
+      osc(t, 'sine', 90, 38, 0.5, 0.5, 0.004); osc(t + 0.5, 'sine', 80, 34, 0.7, 0.5, 0.004); noise(t, 0.2, 'bandpass', 1800, 900, 0.08, 0.004);
+    }
+  }
+}

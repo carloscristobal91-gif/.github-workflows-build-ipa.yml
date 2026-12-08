@@ -111,9 +111,9 @@ const FONT = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 export function popCaption(g: C, W: number, H: number, words: string[], active: number, pop: number, yFrac = 0.74, hi = '#FACC15') {
   if (!words.length) return;
   const base = Math.round(Math.min(W, H) * (W < H ? 0.085 : 0.075)); g.save(); g.textAlign = 'left'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.miterLimit = 2;
-  g.font = `900 ${base}px ${FONT}`; const sp = g.measureText(' ').width; const maxW = W * 0.86; words = words.map((w) => w.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  g.font = `900 ${base}px ${FONT}`; const sp = Math.max(g.measureText(' ').width, base * 0.3); const maxW = W * 0.86; words = words.map((w) => w.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const raw = words.map((w) => g.measureText(w.toUpperCase()).width);
-  const wd = raw.map((w) => w); // hueco reservado: la palabra activa crece (pop) y el contorno ocupa espacio, así nunca se pegan
+  const wd = raw.map((w) => w * 1.12 + base * 0.16); // hueco reservado: la palabra activa crece (pop) y el contorno ocupa espacio, así nunca se pegan
   const lines: number[][] = [[]]; let lw = 0;
   wd.forEach((w, i) => { if (lw + w > maxW && lines[lines.length - 1].length) { lines.push([]); lw = 0; } lines[lines.length - 1].push(i); lw += w + sp; });
   const lh = base * 1.22; const y0 = H * yFrac - ((lines.length - 1) * lh) / 2;

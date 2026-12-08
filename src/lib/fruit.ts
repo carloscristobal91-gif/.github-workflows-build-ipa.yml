@@ -2,6 +2,8 @@
 import { drawBackdrop, inferBackdrop, isBackdrop } from './backdrops';
 import { normChar, type CharacterDesign, type FruitEmotion, type FruitSpecies } from './characters';
 import type { MotionOpts } from './motion';
+import { camApply, camMap, cameraFor, enterBob, enterDx, type CameraShot } from './cinema';
+import { drawKeyProp, type KeyProp } from './keyprops';
 
 type G = CanvasRenderingContext2D;
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -46,21 +48,22 @@ function body(g: G, sp: FruitSpecies, R: number, t: number) {
   }
 }
 
-export interface FruitOpts { speak: number; mirror?: boolean; emotion?: FruitEmotion; delay?: number }
+export interface FruitOpts { speak: number; mirror?: boolean; emotion?: FruitEmotion; delay?: number; lean?: number; look?: number; hold?: KeyProp; celebrate?: boolean; idx?: number }
 /** Dibuja una fruta con cara expresiva, brazos articulados y accesorios. Pies en (cx, feetY), alto total H. */
 export function drawFruitCharacter(g: G, cx: number, feetY: number, H: number, t: number, ch: CharacterDesign, o: FruitOpts) {
   const tt = t - (o.delay ?? 0); if (tt < 0) return; const sp = ch.species ?? 'strawberry', info = SP[sp], em = o.emotion ?? ch.emotion ?? 'passionate', acc = ch.accessories ?? [];
   const R = H * 0.3, legH = H * 0.18, bodyY = feetY - legH - R * 0.95, sx = o.mirror ? -1 : 1;
   const bob = Math.sin(tt * 2.2) * H * 0.008, shake = em === 'shocked_gasp' ? Math.sin(tt * 38) * H * 0.003 : em === 'crying_dramatic' ? Math.sin(tt * 14) * H * 0.002 : 0;
-  g.save(); g.translate(cx + shake, 0); g.scale(sx, 1); g.fillStyle = 'rgba(0,0,0,0.32)'; g.beginPath(); g.ellipse(0, feetY, R * 0.9, R * 0.12, 0, 0, 7); g.fill();
+  g.save(); g.translate(cx + shake, 0); g.scale(sx, 1); if (o.lean) { g.translate(0, feetY); g.rotate(o.lean); g.translate(0, -feetY); } g.fillStyle = 'rgba(0,0,0,0.32)'; g.beginPath(); g.ellipse(0, feetY, R * 0.9, R * 0.12, 0, 0, 7); g.fill();
   // piernas y zapatos
   const step = o.speak ? Math.sin(tt * 6) * 0.02 : 0; for (const sd of [-1, 1]) { const lx = sd * R * 0.32; g.strokeStyle = shade(info.c, -0.3); g.lineWidth = R * 0.14; g.lineCap = 'round'; g.beginPath(); g.moveTo(lx, bodyY + R * 0.85); g.lineTo(lx + step * sd * H, feetY - R * 0.08); g.stroke(); g.fillStyle = '#2a1a1a'; g.beginPath(); g.ellipse(lx + step * sd * H + sd * R * 0.06, feetY - R * 0.04, R * 0.2, R * 0.1, 0, 0, 7); g.fill(); }
   g.save(); g.translate(0, bodyY + bob); const squash = 1 + Math.sin(tt * 2.2) * 0.012; g.scale(1 / squash, squash);
   // brazos (detrás/delante según gesto)
   const arm = (side: number, tx: number, ty: number) => { const sx0 = side * R * 0.8, sy0 = R * 0.1, ex = tx * R, ey = ty * R, mx = (sx0 + ex) / 2 + side * R * 0.25, my = (sy0 + ey) / 2 + R * 0.2; g.strokeStyle = shade(info.c, -0.28); g.lineWidth = R * 0.13; g.beginPath(); g.moveTo(sx0, sy0); g.quadraticCurveTo(mx, my, ex, ey); g.stroke(); g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,0.4)'; g.lineWidth = R * 0.02; g.beginPath(); g.arc(ex, ey, R * 0.15, 0, 7); g.fill(); g.stroke(); return [ex, ey]; };
   const wob = Math.sin(tt * 3.4) * 0.08; let rose: number[] | null = null;
-  const poses: Record<FruitEmotion, [[number, number], [number, number]]> = { crying_dramatic: [[-0.35, -0.2 + wob], [0.35, -0.2 + wob]], shocked_gasp: [[-1.25, -0.9 + wob], [1.25, -0.9 + wob]], jealous_glare: [[0.5, 0.35], [-0.5, 0.4]], smug_villain: [[1.15, 0.5], [-0.62, 0.95]], heartbroken: [[0.0, 0.3], [1.3, 0.4 + wob]], passionate: [[-1.45, -0.2 + wob], [1.45, -0.2 - wob]] };
-  const pz = poses[em]; arm(-1, pz[0][0], pz[0][1]); const rh = arm(1, pz[1][0], pz[1][1]); if (acc.includes('rose')) rose = rh;
+  const beatA = o.speak ? Math.sin(tt * 5.2) * 0.14 : 0; let pz: [[number, number], [number, number]] = ({ crying_dramatic: [[-0.4, -0.15 + wob], [0.4, -0.15 + wob]], shocked_gasp: [[-1.2, 0.15], [0.25, -0.3 + beatA]], jealous_glare: [[0.5, 0.35], [-0.5, 0.4]], smug_villain: acc.includes('mustache') ? [[-0.62, 0.95], [0.3, 0.12 + beatA]] : [[-0.62, 0.95], [1.15, 0.45 + beatA]], heartbroken: [[0.05, 0.3], [0.9, 0.95 + wob]], passionate: [[-0.2, 0.28], [1.35, -0.05 + beatA]] } as Record<FruitEmotion, [[number, number], [number, number]]>)[em];
+  if (o.celebrate) pz = [[-1.45, -0.55 + wob], [1.45, -0.55 - wob]]; else if ((o.idx ?? 0) % 2 && em !== 'crying_dramatic' && em !== 'jealous_glare') pz = [[-pz[1][0], pz[1][1]], [-pz[0][0], pz[0][1]]];
+  arm(-1, pz[0][0], pz[0][1]); const rh = arm(1, pz[1][0], pz[1][1]); if (o.hold || acc.includes('rose')) rose = rh;
   // cuerpo
   body(g, sp, R, tt);
   // lazo
@@ -69,7 +72,7 @@ export function drawFruitCharacter(g: G, cx: number, feetY: number, H: number, t
   const fx = info.face[0] * R, fy = info.face[1] * R, fr = info.fr * R, blink = tt % 3.8 > 3.7 ? 0.1 : 1; g.save(); g.translate(fx, fy);
   const eyeY = -fr * 0.12, ex = fr * 0.42, er = fr * 0.3; const lid = em === 'jealous_glare' || em === 'smug_villain' ? 0.48 : 1, wide = em === 'shocked_gasp' ? 1.3 : 1;
   for (const sd of [-1, 1]) { g.save(); g.translate(sd * ex, eyeY); g.fillStyle = '#fff'; g.beginPath(); g.ellipse(0, 0, er * wide, er * 1.25 * wide * blink, 0, 0, 7); g.fill(); g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = fr * 0.04; g.stroke();
-    const side = em === 'jealous_glare' ? 0.35 : em === 'passionate' ? 0 : Math.sin(tt * 0.8) * 0.12; g.save(); g.beginPath(); g.ellipse(0, 0, er * wide, er * 1.25 * wide * blink, 0, 0, 7); g.clip(); g.fillStyle = em === 'passionate' ? '#6a2a4a' : '#2a1a14'; g.beginPath(); g.arc(side * er, er * 0.1, er * 0.62, 0, 7); g.fill(); g.fillStyle = '#000'; g.beginPath(); g.arc(side * er, er * 0.1, er * 0.32, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(side * er - er * 0.2, -er * 0.15, er * 0.17, 0, 7); g.arc(side * er + er * 0.15, er * 0.28, er * 0.08, 0, 7); g.fill();
+    const side = (o.look ?? 0) ? o.look! * 0.45 : em === 'jealous_glare' ? 0.35 : em === 'passionate' ? 0 : Math.sin(tt * 0.8) * 0.12; g.save(); g.beginPath(); g.ellipse(0, 0, er * wide, er * 1.25 * wide * blink, 0, 0, 7); g.clip(); g.fillStyle = em === 'passionate' ? '#6a2a4a' : '#2a1a14'; g.beginPath(); g.arc(side * er, er * 0.1, er * 0.62, 0, 7); g.fill(); g.fillStyle = '#000'; g.beginPath(); g.arc(side * er, er * 0.1, er * 0.32, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(side * er - er * 0.2, -er * 0.15, er * 0.17, 0, 7); g.arc(side * er + er * 0.15, er * 0.28, er * 0.08, 0, 7); g.fill();
     if (em === 'passionate') { g.fillStyle = 'rgba(255,255,255,0.8)'; const k = 0.6 + 0.4 * Math.sin(tt * 6 + sd); g.beginPath(); g.arc(side * er + er * 0.25, -er * 0.3, er * 0.1 * k, 0, 7); g.fill(); }
     if (lid < 1) { g.fillStyle = shade(info.c, -0.12); g.fillRect(-er * 1.4, -er * 1.6, er * 2.8, er * (1.6 - 0.1 + (lid - 0.48) * -0) * 0.95 + er * 0.15); } g.restore();
     // cejas
@@ -95,7 +98,8 @@ export function drawFruitCharacter(g: G, cx: number, feetY: number, H: number, t
   // tiara
   if (acc.includes('tiara')) { const ty = -R * 0.95 + (sp === 'strawberry' ? -R * 0.2 : sp === 'pineapple' ? -R * 0.35 : 0); g.save(); g.translate(0, ty); g.fillStyle = '#ffd24a'; g.strokeStyle = '#a8760a'; g.lineWidth = R * 0.03; g.beginPath(); g.moveTo(-R * 0.4, R * 0.18); g.lineTo(-R * 0.4, -R * 0.02); g.lineTo(-R * 0.2, R * 0.1); g.lineTo(0, -R * 0.18); g.lineTo(R * 0.2, R * 0.1); g.lineTo(R * 0.4, -R * 0.02); g.lineTo(R * 0.4, R * 0.18); g.closePath(); g.fill(); g.stroke(); g.fillStyle = '#e83a6a'; g.beginPath(); g.arc(0, -R * 0.02, R * 0.06, 0, 7); g.fill(); g.fillStyle = '#4ab8ff'; for (const x of [-0.3, 0.3]) { g.beginPath(); g.arc(x * R, R * 0.08, R * 0.04, 0, 7); g.fill(); } g.restore(); }
   // rosa en la mano
-  if (rose) { g.save(); g.translate(rose[0], rose[1]); g.strokeStyle = '#2f7a38'; g.lineWidth = R * 0.05; g.beginPath(); g.moveTo(0, R * 0.05); g.lineTo(R * 0.12, R * 0.55); g.stroke(); g.fillStyle = '#d4142e'; g.beginPath(); g.arc(0, -R * 0.08, R * 0.16, 0, 7); g.fill(); g.strokeStyle = '#7a0a1a'; g.lineWidth = R * 0.025; g.beginPath(); g.arc(0, -R * 0.08, R * 0.09, 0.5, 4.5); g.stroke(); g.restore(); }
+  if (rose && o.hold) { g.save(); g.translate(rose[0], rose[1] - R * 0.22); drawKeyProp(g, o.hold, 0, 0, R * 0.75, tt); g.restore(); }
+  else if (rose) { g.save(); g.translate(rose[0], rose[1]); g.strokeStyle = '#2f7a38'; g.lineWidth = R * 0.05; g.beginPath(); g.moveTo(0, R * 0.05); g.lineTo(R * 0.12, R * 0.55); g.stroke(); g.fillStyle = '#d4142e'; g.beginPath(); g.arc(0, -R * 0.08, R * 0.16, 0, 7); g.fill(); g.strokeStyle = '#7a0a1a'; g.lineWidth = R * 0.025; g.beginPath(); g.arc(0, -R * 0.08, R * 0.09, 0.5, 4.5); g.stroke(); g.restore(); }
   g.restore(); g.restore();
 }
 
@@ -111,22 +115,27 @@ function speech(g: G, text: string, hx: number, hy: number, W: number, H: number
   g.fillStyle = '#c1121f'; g.textAlign = 'center'; g.textBaseline = 'middle'; lines.forEach((l, i) => g.fillText(l, bx, by - ((lines.length - 1) * fs * 1.15) / 2 + i * fs * 1.15)); g.restore();
 }
 
-export interface FruitScene { title: string; sub?: string; text?: string; speechBubble?: string | null; pose?: string; emotion?: string; backdropType?: string; characters?: CharacterDesign[]; mood?: string; part?: number }
+export interface FruitScene { title: string; sub?: string; text?: string; speechBubble?: string | null; pose?: string; emotion?: string; backdropType?: string; characters?: CharacterDesign[]; mood?: string; part?: number; cameraShot?: CameraShot; cameraMove?: string; keyProp?: KeyProp; enter?: string }
 const EMOS: FruitEmotion[] = ['passionate', 'shocked_gasp', 'jealous_glare', 'smug_villain', 'crying_dramatic', 'heartbroken'];
 export function drawFrutinovelaScene(g: G, w: number, h: number, t: number, d: number, s: FruitScene, o: MotionOpts) {
   const u = Math.min(w, h) / 1080, portrait = h >= w * 0.95; const bd = isBackdrop(s.backdropType) ? s.backdropType : inferBackdrop(`${s.title} ${s.text ?? ''}`, 'telenovela_drama', o.idx);
-  g.save(); const zoom = 1 + 0.06 * ease(t / Math.max(d, 1)); g.translate(w / 2, h / 2); g.scale(zoom, zoom); g.translate(-w / 2, -h / 2);
+  const cam = o.cam ?? cameraFor(s as any, t, d, o.idx, w, h, [0.3, 0.5]); const shot = cam.shot;
+  g.save(); camApply(g, w, h, cam);
   drawBackdrop(g, w, h, t, bd, o.idx + 1);
   const roster = (s.characters?.some((c) => c.species) ? s.characters! : [normChar({ species: 'strawberry', characterName: 'Fresia', emotion: 'passionate', accessories: ['tiara', 'rose'] }, 0), normChar({ species: 'banana', characterName: 'Don Plátano', accessories: ['mustache'] }, 1)]).filter((c) => c.species);
   const em = (EMOS as string[]).includes(s.emotion ?? '') ? (s.emotion as FruitEmotion) : undefined; const feet = h * (portrait ? 0.74 : 0.92), CH = portrait ? Math.min(h * 0.4, w * 0.62) : h * 0.6; const speak = s.text && t > 0.35 && t < d - 0.25 ? 1 : 0;
-  const a = roster[o.idx % roster.length], b = roster[(o.idx + 1) % roster.length]; const two = roster.length > 1;
-  const ax = two ? w * 0.3 : w * 0.5, bx = w * 0.72;
-  if (two) drawFruitCharacter(g, bx, feet - CH * 0.02, CH * 0.92, t, b, { speak: 0, mirror: true, emotion: o.idx % 2 ? 'smug_villain' : 'shocked_gasp', delay: 0 });
-  drawFruitCharacter(g, ax, feet, CH, t, a, { speak, emotion: em ?? a.emotion });
+  const a = roster[o.idx % roster.length]; let b = roster[(o.idx + 1) % roster.length]; const two = roster.length > 1 || s.keyProp === 'citrus_character';
+  if (s.keyProp === 'citrus_character') b = normChar({ species: /lim[oó]n/i.test(`${s.title} ${s.text}`) ? 'lemon' : 'orange', characterName: 'Villano cítrico', emotion: 'smug_villain', accessories: ['sunglasses', 'mustache'] }, 2);
+  const duel = shot === 'confrontation_two_shot'; const ax = duel ? w * 0.34 : two ? w * 0.3 : w * 0.5, bx = duel ? w * 0.66 : w * 0.74, ch2 = duel ? CH * 0.98 : CH * 0.88;
+  const hold = s.keyProp && s.keyProp !== 'citrus_character' && shot !== 'prop_detail_insert' ? s.keyProp : undefined;
+  const bEm: FruitEmotion = b.emotion ?? (o.idx % 2 ? 'smug_villain' : 'shocked_gasp'); const celebrate = /celebr|boda|fiesta|brind|triunf|bail|victoria/i.test(`${s.title} ${s.text}`);
+  const ea = enterDx(t, cam.enter, w), eb = enterDx(t, cam.enter === 'left' ? 'right' : cam.enter === 'right' ? 'left' : 'none', w), ba = enterBob(t, cam.enter, h);
+  if (two) drawFruitCharacter(g, bx + eb, feet - CH * 0.02 + ba, ch2, t, b, { speak: 0, mirror: true, emotion: duel ? (b.emotion ?? 'jealous_glare') : bEm, lean: duel ? 0.07 : 0, look: duel ? 1 : 0, idx: o.idx + 1 });
+  drawFruitCharacter(g, ax + ea, feet + ba, CH, t, a, { speak, emotion: em ?? a.emotion, lean: duel ? 0.07 : 0, look: duel ? 1 : 0, hold, celebrate, idx: o.idx });
   petals(g, w, h, t, u);
   const vg = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.max(w, h) * 0.78); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(30,0,20,0.55)'); g.fillStyle = vg; g.fillRect(0, 0, w, h);
   g.restore();
-  if (s.speechBubble) speech(g, s.speechBubble, ax, feet - CH * 1.05, w, h, u, ease((t - 0.45) / 0.35), s.pose === 'intrigued');
+  if (s.speechBubble) { const [hx, hy] = camMap(cam, w, h, ax + ea, feet - CH * 1.05); speech(g, s.speechBubble, clamp(hx, 0, w), clamp(hy, h * 0.2, h * 0.7), w, h, u, ease((t - 0.45) / 0.35), s.pose === 'intrigued'); }
   // banner de episodio + título
   const bh = 76 * u, by0 = h * 0.045, bw = w * 0.86, bx0 = (w - bw) / 2, k = ease(t / 0.5); g.save(); g.globalAlpha = k; g.translate(0, (1 - k) * -30 * u); g.fillStyle = 'rgba(120,10,40,0.93)'; g.strokeStyle = '#ffd27a'; g.lineWidth = 4 * u; g.beginPath(); g.roundRect(bx0, by0, bw, bh, 14 * u); g.fill(); g.stroke();
   g.fillStyle = '#ffe8b0'; g.font = `900 ${32 * u}px Georgia, "Times New Roman", serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(`🍓 Frutinovela · Capítulo ${s.part ?? 1}`, w / 2, by0 + bh * 0.5); g.restore();

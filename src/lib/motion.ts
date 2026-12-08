@@ -1,5 +1,6 @@
 // Motor local de motion graphics vectoriales (Canvas 2D): fondos animados multicapa, ilustraciones por palabra clave
 // con trazos animados (lineDashOffset), tipografía cinética, transiciones con inercia. Sin dependencias ni descargas.
+import { camApply, enterDx } from './cinema';
 import type { Palette } from './blocks';
 import { drawBackdrop, inferBackdrop, isBackdrop } from './backdrops';
 import { SCENE_ART, SCENE_LABEL, SCENE_DESC, drawSceneArtFramed, isSceneArt, type SceneArtId } from './sceneArt';
@@ -354,15 +355,16 @@ function horror(g: CanvasRenderingContext2D, w: number, h: number, t: number) {
 
 // ------------------------------------------------------------------ Escena completa
 export interface MotionScene { title: string; sub?: string; text?: string; kw?: string; art?: string; pose?: string; prop?: string; cstyle?: string; characters?: import('./characters').CharacterDesign[]; backdropType?: string; speechBubble?: string | null; fiction?: boolean; mood?: string }
-export interface MotionOpts { pal: Palette; idx: number; total: number }
+export interface MotionOpts { pal: Palette; idx: number; total: number; cam?: import('./cinema').Cam }
 /** Dibuja un fotograma de la escena en el instante t (segundos desde el inicio de la escena). */
 export function drawMotionScene(g: CanvasRenderingContext2D, w: number, h: number, t: number, d: number, s: MotionScene, o: MotionOpts) {
   const u = Math.min(w, h) / 1080, portrait = h >= w * 0.95, txt = `${s.title} ${s.text ?? ''} ${s.kw ?? ''}`, bd = isBackdrop(s.backdropType) ? s.backdropType : inferBackdrop(txt, s.mood, o.idx), a = pickArt(txt, o.idx, s.art, !!s.fiction, bd);
-  g.save(); const zoom = 1 + 0.05 * clamp(t / Math.max(d, 1)); g.translate(w / 2, h / 2); g.scale(zoom, zoom); g.translate(-w / 2, -h / 2); // Ken Burns suave
+  g.save(); if (o.cam) camApply(g, w, h, o.cam); else { const zoom = 1 + 0.05 * clamp(t / Math.max(d, 1)); g.translate(w / 2, h / 2); g.scale(zoom, zoom); g.translate(-w / 2, -h / 2); } // cámara dirigida (push_in/pan/shake) o Ken Burns suave
   background(g, w, h, t, o.pal, o.idx * 2.1); drawBackdrop(g, w, h, t, bd, o.idx + 1); g.fillStyle = rgba(o.pal.acc, 0.07); g.fillRect(0, 0, w, h);
   if (o.pal.n === 'Niebla') horror(g, w, h, t);
   const defPose: Pose[] = ['explaining', 'surprised', 'intrigued', 'investigating', 'action'];
-  const pose: Pose = isPose(s.pose) ? s.pose : defPose[o.idx % defPose.length];
+  let pose: Pose = isPose(s.pose) ? s.pose : defPose[o.idx % defPose.length]; if (o.cam?.shot === 'confrontation_two_shot' && (s.characters?.length ?? 0) >= 1) pose = 'dialogue'; else if (o.cam?.shot === 'dramatic_closeup' && pose === 'dialogue') pose = 'explaining';
+  const ea = o.cam ? enterDx(t, o.cam.enter, w) : 0, eb = o.cam ? enterDx(t, o.cam.enter === 'left' ? 'right' : o.cam.enter === 'right' ? 'left' : 'none', w) : 0;
   const hp = (s.characters?.[0]?.heldProp || '').toLowerCase(); const heldProp: Prop = /linterna|flash/.test(hp) ? 'flashlight' : /lupa|magnif/.test(hp) ? 'magnifier' : /libro|book/.test(hp) ? 'book' : /mando|control/.test(hp) ? 'controller' : /probeta|beaker/.test(hp) ? 'beaker' : /caf[eé]|taza/.test(hp) ? 'coffee' : /paraguas|umbrella/.test(hp) ? 'umbrella' : /trofeo/.test(hp) ? 'trophy' : 'none';
   const prop: Prop = isProp(s.prop) && s.prop !== 'none' ? s.prop : heldProp;
   const cst: CharStyle = isStyle(s.cstyle) ? s.cstyle : styleFor(`${s.title} ${s.text ?? ''} ${s.kw ?? ''}`);
@@ -376,12 +378,13 @@ export function drawMotionScene(g: CanvasRenderingContext2D, w: number, h: numbe
   const CH = portrait ? Math.min(h * 0.48, w * 0.72) : h * 0.7, feet = portrait ? h * 0.73 : h * 0.92;
   if (pose === 'dialogue') {
     const CH2 = portrait ? Math.min(h * 0.4, w * 0.6) : h * 0.62, x1 = portrait ? w * 0.26 : w * 0.56, x2 = portrait ? w * 0.74 : w * 0.88, who = Math.sin(t * 1.3) > 0;
-    drawCharacter(g, x1, feet, CH2, t, 'dialogue', { pal: o.pal, speak: speak && who ? 1 : 0, prop: 'none', style: cst, design: s.characters?.[0], variant: o.idx, bubble: who ? s.speechBubble ?? null : null });
-    drawCharacter(g, x2, feet, CH2, t, 'dialogue', { pal: o.pal, speak: speak && !who ? 1 : 0, prop: 'none', style: cst === 'casual' ? 'hoodie' : 'casual', design: s.characters?.[1] ?? s.characters?.[0], variant: o.idx + 2, mirror: true, delay: 0.25, alt: true, bubble: null });
+    drawCharacter(g, x1 + ea, feet, CH2, t, 'dialogue', { pal: o.pal, speak: speak && who ? 1 : 0, prop: 'none', style: cst, design: s.characters?.[0], variant: o.idx, bubble: who ? s.speechBubble ?? null : null });
+    drawCharacter(g, x2 + eb, feet, CH2, t, 'dialogue', { pal: o.pal, speak: speak && !who ? 1 : 0, prop: 'none', style: cst === 'casual' ? 'hoodie' : 'casual', design: s.characters?.[1] ?? s.characters?.[0], variant: o.idx + 2, mirror: true, delay: 0.25, alt: true, bubble: null });
     if (prop !== 'none') drawProp(g, prop, (x1 + x2) / 2, feet - CH2 * 0.62 + Math.sin(t * 2) * CH2 * 0.02, CH2 * 0.42, t, o.pal, false);
   } else {
-    drawCharacter(g, portrait ? w * 0.28 : w * 0.58, feet, CH, t, pose, { pal: o.pal, speak, prop, propAt: propBox, style: cst, design: s.characters?.[0], variant: o.idx, bubble: s.speechBubble ?? null, thought: pose === 'intrigued' });
+    drawCharacter(g, (portrait ? w * 0.28 : w * 0.58) + ea, feet, CH, t, pose, { pal: o.pal, speak, prop, propAt: propBox, style: cst, design: s.characters?.[0], variant: o.idx, bubble: s.speechBubble ?? null, thought: pose === 'intrigued' });
   }
+  g.restore(); g.save(); // titulares y marcadores fuera de la cámara (no se recortan con el zoom)
   const fs = (portrait ? 84 : 72) * u * (s.title.length > 34 ? 0.82 : 1);
   if (portrait) { const hh = headline(g, t, s.title, w / 2, w * 0.86, h * 0.11 + fs * 0.5, fs, o.pal, 'center'); pill(g, t, s.sub ?? '', w / 2, h * 0.11 + fs * 0.5 + hh + fs * 0.45, 34 * u, 0.6, w * 0.8); }
   else { const hh = headline(g, t, s.title, w * 0.07, w * 0.46, h * 0.5 - fs * 0.6, fs, o.pal, 'left'); g.save(); g.textAlign = 'left'; pill(g, t, s.sub ?? '', w * 0.07 + Math.min(w * 0.2, 260 * u), h * 0.5 - fs * 0.6 + hh + fs * 0.5, 30 * u, 0.6, w * 0.42); g.restore(); }

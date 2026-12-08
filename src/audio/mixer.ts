@@ -1,8 +1,8 @@
 // Mezcla final: locuciones decodificadas (AudioBuffer) colocadas en su marca exacta + música (tema procedural o archivo) con auto-ducking.
-import { scheduleTheme, type MusicTheme } from './thematicMusicEngine';
+import { scheduleTheme, scheduleSfx, type MusicTheme, type SfxEv } from './thematicMusicEngine';
 
 export interface VoiceWin { buffer: AudioBuffer; at: number }
-export interface MixOpts { total: number; vol: number; theme: MusicTheme | null; musicFile: AudioBuffer | null; sceneStarts: number[]; duck: boolean }
+export interface MixOpts { total: number; vol: number; theme: MusicTheme | null; musicFile: AudioBuffer | null; sceneStarts: number[]; duck: boolean; sfx?: SfxEv[]; sfxVol?: number }
 
 /** Ducking suave: la música baja a ~12 % mientras habla la voz, sube a ~28 % en las transiciones y en el cierre (relativo a un volumen base del 22 %). */
 export function applyDucking(p: AudioParam, t0: number, voices: VoiceWin[], o: { total: number; vol: number; duck: boolean }) {
@@ -25,11 +25,14 @@ export function addMusic(c: BaseAudioContext, dest: AudioNode, voices: VoiceWin[
   else if (o.theme) scheduleTheme(c, mg, o.theme, o.total, t0);
 }
 
+/** Efectos de sonido (whoosh, trueno, cerrojo, sting) a un volumen sutil, independiente del ducking de la música. */
+export function addSfx(c: BaseAudioContext, dest: AudioNode, o: { sfx?: SfxEv[]; sfxVol?: number; theme?: MusicTheme | null }, t0 = 0) { if (o.sfx?.length && (o.sfxVol ?? 1) > 0) scheduleSfx(c, dest, o.sfx, o.theme ?? null, o.sfxVol ?? 1, t0); }
+
 /** Render offline determinista de TODA la pista de audio (voces + música) a 48 kHz estéreo. */
 export async function renderMixOffline(voices: VoiceWin[], o: MixOpts, sampleRate = 48000): Promise<AudioBuffer> {
   const len = Math.ceil(o.total * sampleRate), OAC = (window as any).OfflineAudioContext || (window as any).webkitOfflineAudioContext;
   const c: OfflineAudioContext = new OAC(2, len, sampleRate); const master = c.createGain(); master.connect(c.destination);
   for (const v of voices) { const s = c.createBufferSource(); s.buffer = v.buffer; const g = c.createGain(); g.gain.value = 1; s.connect(g); g.connect(master); s.start(v.at); }
-  addMusic(c, master, voices, o, 0);
+  addMusic(c, master, voices, o, 0); addSfx(c, master, o, 0);
   return c.startRendering();
 }

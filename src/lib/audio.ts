@@ -1,12 +1,12 @@
 import { newAudioContext } from './caps';
-import { addMusic } from '../audio/mixer';
+import { addMusic, addSfx } from '../audio/mixer';
 import type { MusicTheme } from '../audio/thematicMusicEngine';
 // Mezcla de locuciones + música elegida por el usuario (archivo) con auto-ducking vía Web Audio. Sin generación sintética.
 export interface VoiceClip { buffer: AudioBuffer; at: number }
 export interface MixHandle { stream: MediaStream; start: () => void; stop: () => void; ctx: AudioContext; ended: (maxMs?: number) => Promise<void> }
 
 /** Mezcla en tiempo real (vista previa / respaldo MediaRecorder): voces + música (archivo o tema procedural) con auto-ducking. */
-export function buildMix(music: AudioBuffer | null, voices: VoiceClip[], opts: { duck: boolean; duckLevel: number; musicVol: number; total: number; theme?: MusicTheme | null }): MixHandle {
+export function buildMix(music: AudioBuffer | null, voices: VoiceClip[], opts: { duck: boolean; duckLevel: number; musicVol: number; total: number; theme?: MusicTheme | null; sfx?: import('../audio/thematicMusicEngine').SfxEv[] }): MixHandle {
   const ctx = newAudioContext(); const dest = ctx.createMediaStreamDestination();
   const voiceSrc: AudioBufferSourceNode[] = [];
   let pending = voices.length; let doneEnd!: () => void; const endedP = new Promise<void>((r) => { doneEnd = r; }); if (!pending) doneEnd();
@@ -15,7 +15,7 @@ export function buildMix(music: AudioBuffer | null, voices: VoiceClip[], opts: {
     ended: (maxMs = 4000) => Promise.race([endedP, new Promise<void>((r) => setTimeout(r, maxMs))]),
     start: () => {
       const t0 = ctx.currentTime + 0.1; // reloj real del AudioContext
-      addMusic(ctx, dest, voices, { total: opts.total, vol: opts.musicVol, theme: opts.theme ?? null, musicFile: music, sceneStarts: [], duck: opts.duck }, t0);
+      addMusic(ctx, dest, voices, { total: opts.total, vol: opts.musicVol, theme: opts.theme ?? null, musicFile: music, sceneStarts: [], duck: opts.duck }, t0); addSfx(ctx, dest, { sfx: opts.sfx, theme: opts.theme ?? null }, t0);
       for (const v of voices) {
         const s = ctx.createBufferSource(); s.buffer = v.buffer; const vg = ctx.createGain(); vg.gain.value = 1.0; s.connect(vg); vg.connect(dest); s.onended = () => { if (--pending <= 0) doneEnd(); }; s.start(t0 + v.at); voiceSrc.push(s);
       }

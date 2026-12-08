@@ -1,5 +1,6 @@
 // Modo «Fotonovela»: cada escena es una viñeta fotográfica/novela gráfica con borde, grano, luz dirigida, etalonaje, planos de cámara lentos,
 // cartela del narrador y bocadillos clásicos. Determinista (solo depende de t), apto para la exportación fotograma a fotograma.
+import { enterDx } from './cinema';
 import { drawBackdrop, inferBackdrop, isBackdrop } from './backdrops';
 import { drawCharacter, drawProp, isPose, isProp, type Pose, type Prop } from './characters';
 import { drawSceneArtFramed, isSceneArt } from './sceneArt';
@@ -38,22 +39,22 @@ function cartela(g: G, text: string, x: number, y: number, W: number, u: number,
 }
 
 /** Dibuja la viñeta completa (incluye marco/gutter). Devuelve nada; los subtítulos cinéticos los pinta después el compositor. */
-export function drawFotonovelaScene(g: G, w: number, h: number, t: number, d: number, s: MotionScene & { cartela?: string; focus?: string }, o: MotionOpts) {
+export function drawFotonovelaScene(g: G, w: number, h: number, t: number, d: number, s: MotionScene & { cartela?: string; focus?: string; cameraShot?: import('./cinema').CameraShot }, o: MotionOpts) {
   const u = Math.min(w, h) / 1080, grade = gradeFor(s.mood, s.focus), noir = grade === 'noir';
   g.save(); g.fillStyle = noir ? '#07070b' : '#efe8d6'; g.fillRect(0, 0, w, h);
   const m = Math.round(Math.min(w, h) * 0.04), px = m, py = m * 1.4, pw = w - m * 2, ph = h - py - m * 2.2;
   const bd = isBackdrop(s.backdropType) ? s.backdropType : inferBackdrop(`${s.title} ${s.text ?? ''}`, s.mood, o.idx);
   const pose: Pose = isPose(s.pose) ? s.pose : (['investigating', 'intrigued', 'surprised', 'explaining', 'action'] as Pose[])[o.idx % 5];
   let shot = SHOTS[o.idx % SHOTS.length]; const art = pickArt(`${s.title} ${s.text ?? ''} ${s.kw ?? ''}`, o.idx, s.art, !!s.fiction, bd);
-  if (pose === 'dialogue') shot = 'ots'; if (shot === 'detail' && !isSceneArt(art)) shot = 'closeup';
+  if (s.cameraShot) shot = ({ wide_establishing: 'medium', dramatic_closeup: 'closeup', confrontation_two_shot: 'ots', prop_detail_insert: 'medium' } as const)[s.cameraShot] ?? shot; else if (pose === 'dialogue') shot = 'ots'; if (shot === 'detail' && !isSceneArt(art)) shot = 'closeup';
   const dz = s.characters?.[0], dz2 = s.characters?.[1] ?? s.characters?.[0], hp = (dz?.heldProp || '').toLowerCase();
   const prop: Prop = isProp(s.prop) && s.prop !== 'none' ? s.prop : /linterna|flash/.test(hp) ? 'flashlight' : 'none';
   const speak = s.text && t > 0.35 && t < d - 0.25 ? 1 : 0, kb = ease(t / Math.max(d, 1));
   // geometría de la escena dentro de la viñeta (coordenadas locales pw×ph)
   const cx = pw * 0.36, feet = ph * 0.9, CH = ph * 0.66, headY = feet - CH * 0.9;
   let fx = pw / 2, fy = ph / 2, z = 1;
-  if (shot === 'closeup') { fx = cx + pw * 0.02; fy = headY + CH * 0.12; z = 2.3; } else if (shot === 'ots') { fx = pw * 0.5; fy = ph * 0.52; z = 1.25; } else if (shot === 'detail') { fx = pw / 2; fy = ph * 0.5; z = 1.0; }
-  z *= 1 + 0.08 * kb; fx += Math.sin(o.idx * 1.7) * pw * 0.03 * kb; fy -= ph * 0.015 * kb;
+  if (shot === 'closeup') { fx = cx + pw * 0.02; fy = headY + CH * 0.12; z = 1.6; } else if (shot === 'ots') { fx = pw * 0.5; fy = ph * 0.52; z = 1.25; } else if (shot === 'detail') { fx = pw / 2; fy = ph * 0.5; z = 1.0; }
+  z *= o.cam ? o.cam.mv : 1 + 0.08 * kb; fx += Math.sin(o.idx * 1.7) * pw * 0.03 * kb - (o.cam ? o.cam.dx / z : 0); fy -= ph * 0.015 * kb + (o.cam ? o.cam.dy / z : 0);
   g.save(); g.beginPath(); g.rect(px, py, pw, ph); g.clip(); g.translate(px, py);
   const flt = noir ? 'saturate(0.5) contrast(1.28) brightness(0.9)' : grade === 'sepia' ? 'sepia(0.5) contrast(1.1) saturate(1.2)' : 'contrast(1.12) saturate(1.05)'; try { g.filter = flt; } catch { /* sin soporte */ }
   g.save(); g.translate(pw / 2, ph / 2); g.scale(z, z); g.translate(-fx, -fy);
@@ -66,7 +67,7 @@ export function drawFotonovelaScene(g: G, w: number, h: number, t: number, d: nu
     if (isSceneArt(art)) { const sz = ph * 0.82; g.save(); g.translate(pw / 2 - sz / 2, ph / 2 - sz / 2); g.scale(sz / 200, sz / 200); drawSceneArtFramed(g, art, t, 1); g.restore(); }
   } else {
     if (shot === 'medium' && isSceneArt(art)) { const sz = ph * 0.46; g.save(); g.translate(pw * 0.62, ph * 0.12); g.scale(sz / 200, sz / 200); drawSceneArtFramed(g, art, t, Math.min(1, t / 0.6)); g.restore(); }
-    drawCharacter(g, cx, feet, CH, t, pose, { pal, speak, prop, propAt: [pw * 0.78, ph * 0.72, ph * 0.14], design: dz, variant: o.idx, bubble: null });
+    drawCharacter(g, cx + (o.cam ? enterDx(t, o.cam.enter, pw) : 0), feet, CH, t, pose, { pal, speak, prop, propAt: [pw * 0.78, ph * 0.72, ph * 0.14], design: dz, variant: o.idx, bubble: null });
     if (prop !== 'none' && shot !== 'closeup') void drawProp;
   }
   g.restore();
