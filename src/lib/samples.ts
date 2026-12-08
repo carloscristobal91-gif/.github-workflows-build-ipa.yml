@@ -8,15 +8,15 @@ export const SAMPLES: Sample[] = [
   { id: 'neon', title: 'Café Neón', blurb: 'Reel de lanzamiento con degradados neón · 6 s', video: `${base}samples/ejemplo-neon.mp4`, poster: `${base}samples/ejemplo-neon.jpg`, aspect: '9:16', tone: 'dinámico y enérgico',
     idea: 'Reel de lanzamiento de mi cafetería con estilo neón y llamada a seguir en Instagram', engine: 'Ejemplo local (H.264)',
     scenes: [{ cat: 'intro', text: '¿Y si tu café favorito brillara de noche?', title: 'CAFÉ NEÓN', sub: 'Abrimos este viernes', kw: 'coffee neon' }, { cat: 'text', text: 'Granos de especialidad, luz de neón y música en vivo.', title: 'Especialidad + neón', sub: '', kw: 'barista coffee' }, { cat: 'cta', text: 'Síguenos en Instagram y ven a la inauguración.', title: 'Síguenos', sub: '@cafeneon', kw: 'cafe night' }],
-    style: { grade: 'vivid', trans: 'zoom', track: 'upbeat', look: 'neón magenta y cian, colores vivos' } },
+    style: { grade: 'vivid', trans: 'zoom', look: 'neón magenta y cian, colores vivos' } },
   { id: 'fractal', title: 'Viaje al infinito', blurb: 'Zoom fractal cinematográfico · 6 s', video: `${base}samples/ejemplo-fractal.mp4`, poster: `${base}samples/ejemplo-fractal.jpg`, aspect: '9:16', tone: 'cinematográfico, épico y emotivo',
     idea: 'Vídeo conceptual sobre la complejidad infinita de la naturaleza, tono cinematográfico', engine: 'Ejemplo local (H.264)',
     scenes: [{ cat: 'intro', text: 'Todo gran viaje empieza con un solo paso.', title: 'VIAJE AL INFINITO', sub: '', kw: 'galaxy space' }, { cat: 'text', text: 'Cuanto más te acercas, más descubres.', title: 'Más cerca, más profundo', sub: '', kw: 'fractal nature' }, { cat: 'corp', text: 'La ciencia y el arte comparten el mismo patrón.', title: 'Patrones universales', sub: 'Ciencia + arte', kw: 'abstract pattern' }, { cat: 'cta', text: 'Sigue explorando con nosotros.', title: 'Explora', sub: '', kw: 'stars night' }],
-    style: { grade: 'moody', trans: 'cross', track: 'cine', look: 'oscuro, épico, contraste alto' } },
+    style: { grade: 'moody', trans: 'cross', look: 'oscuro, épico, contraste alto' } },
   { id: 'vida', title: 'Vida digital', blurb: 'Autómata celular tecnológico · 6 s', video: `${base}samples/ejemplo-vida.mp4`, poster: `${base}samples/ejemplo-vida.jpg`, aspect: '9:16', tone: 'profesional, claro y confiable',
     idea: 'Presentación de una plataforma tecnológica de datos para startups, estética futurista', engine: 'Ejemplo local (H.264)',
     scenes: [{ cat: 'intro', text: 'Los datos cobran vida cuando los entiendes.', title: 'VIDA DIGITAL', sub: '', kw: 'data technology' }, { cat: 'subs', text: 'Conecta tus fuentes y observa patrones en segundos.', title: 'Patrones en segundos', sub: '', kw: 'dashboard' }, { cat: 'corp', text: 'Más de mil startups ya toman mejores decisiones.', title: '+1.000 startups', sub: 'Decisiones con datos', kw: 'startup team' }, { cat: 'cta', text: 'Pide tu demo gratuita hoy.', title: 'Demo gratis', sub: 'vidadigital.app', kw: 'office laptop' }],
-    style: { grade: 'cine', trans: 'cross', track: 'tech', look: 'futurista, teal y cian' } },
+    style: { grade: 'cine', trans: 'cross', look: 'futurista, teal y cian' } },
 ];
 
 /** Descarga el vídeo de ejemplo con reintentos (local en assets, o URL pública con CORS). */

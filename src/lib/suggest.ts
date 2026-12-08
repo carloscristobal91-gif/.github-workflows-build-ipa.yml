@@ -2,6 +2,7 @@
 import { addSuggestion, getProject, setPhase, userContext, type MScene, type PhaseId, type Project } from './project';
 import { llmJSON } from './apiClient';
 import { hasLLM } from './settings';
+import { clearMusic } from './music';
 import { catOf } from './blocks';
 
 export interface Chip { id: string; label: string; apply: () => void }
@@ -41,8 +42,7 @@ export function chipsFor(phase: PhaseId, p: Project = getProject()): Chip[] {
     if (cin) { g('cine', 'Cine', 'cinematográfico, contraste alto, tonos teal y naranja'); g('moody', 'Moody', 'oscuro, melancólico, sombras profundas'); } else { g('vivid', 'Vibrante', 'colores vivos y saturados'); g('cine', 'Cine', 'cinematográfico, tonos teal y naranja'); g('moody', 'Moody', 'oscuro y melancólico'); }
     g('doc', 'Documental', 'natural, sobrio, tonos apagados');
     C('zoom', 'Transición zoom con desenfoque', () => setPhase('style', { trans: 'zoom' })); C('cross', 'Transición fundido', () => setPhase('style', { trans: 'cross' }));
-    C('mup', 'Música enérgica', () => setPhase('style', { track: 'upbeat', musicVol: 0.5 })); C('mcine', 'Música épica', () => setPhase('style', { track: 'cine' })); C('mlofi', 'Música relajada', () => setPhase('style', { track: 'lofi', musicVol: 0.4 }));
-    C('mnone', 'Sin música', () => setPhase('style', { track: 'none' }));
+    C('mnone', 'Sin música (solo voz)', () => { clearMusic(); setPhase('style', { musicName: '' }); });
     C('capt', p.style.captions ? 'Quitar subtítulos' : 'Activar subtítulos', () => setPhase('style', { captions: !p.style.captions }));
     C('fast', 'Voz más rápida', () => setPhase('style', { rate: Math.min(1.4, +(p.style.rate + 0.15).toFixed(2)) })); C('slow', 'Voz más pausada', () => setPhase('style', { rate: Math.max(0.7, +(p.style.rate - 0.15).toFixed(2)) }));
   } else if (phase === 'generate') {
@@ -79,7 +79,7 @@ function localRefine(phase: PhaseId, t: string, p: Project): string {
   if (phase === 'style') {
     const patch: Partial<Project['style']> = {};
     if (/cine|cinemat/.test(s)) { patch.grade = 'cine'; patch.look = 'cinematográfico'; } if (/doc/.test(s)) patch.grade = 'doc'; if (/moody|oscuro|sombr/.test(s)) patch.grade = 'moody'; if (/vibrante|color|vivo/.test(s)) patch.grade = 'vivid'; if (/sin (grading|filtro)/.test(s)) patch.grade = 'none';
-    if (/zoom/.test(s)) patch.trans = 'zoom'; if (/fundido|suave/.test(s)) patch.trans = 'cross'; if (/sin m[uú]sica/.test(s)) patch.track = 'none'; else if (/[eé]pic|cinem/.test(s)) patch.track = 'cine'; else if (/en[eé]rg|pop|r[aá]pid/.test(s)) patch.track = 'upbeat'; else if (/lofi|lo-fi|relaj/.test(s)) patch.track = 'lofi'; else if (/tecno|tech/.test(s)) patch.track = 'tech';
+    if (/zoom/.test(s)) patch.trans = 'zoom'; if (/fundido|suave/.test(s)) patch.trans = 'cross'; if (/sin m[uú]sica/.test(s)) { clearMusic(); patch.musicName = ''; }
     if (/sin subt/.test(s)) patch.captions = false; if (/subt[ií]tulo/.test(s) && !/sin subt/.test(s)) patch.captions = true; if (/voz.*(r[aá]pid|viva)|m[aá]s r[aá]pid/.test(s)) patch.rate = Math.min(1.4, p.style.rate + 0.15); if (/voz.*(lent|pausad)/.test(s)) patch.rate = Math.max(0.7, p.style.rate - 0.15);
     patch.look = (patch.look ?? p.style.look) || t.trim().slice(0, 80); setPhase('style', patch); return 'Estilo ajustado: ' + (Object.keys(patch).filter((k) => k !== 'look').join(', ') || 'look visual actualizado') + '.';
   }
@@ -99,7 +99,7 @@ export async function refinePhase(phase: PhaseId, text: string): Promise<string>
         JSON.stringify({ instruccion: t, idea: p.concept.idea, tono: p.concept.tone, formato: p.concept.aspect, contexto: ctx, guion: phase === 'style' ? p.script.scenes.map((s) => s.text) : undefined, faseActual: cur }));
       if (phase === 'concept') setPhase('concept', { idea: String(r.idea || p.concept.idea), title: String(r.title ?? p.concept.title), tone: String(r.tone ?? p.concept.tone), ...(['9:16', '16:9', '1:1'].includes(r.aspect) ? { aspect: r.aspect } : {}) });
       else if (phase === 'script') { const sc = sanitizeScenes(r.scenes ?? r); if (!sc.length) throw new Error('La IA no devolvió escenas'); setPhase('script', { scenes: sc }); }
-      else setPhase('style', { ...(['none', 'cine', 'doc', 'moody', 'vivid'].includes(r.grade) ? { grade: r.grade } : {}), ...(['cross', 'zoom'].includes(r.trans) ? { trans: r.trans } : {}), ...(typeof r.captions === 'boolean' ? { captions: r.captions } : {}), ...(['chill', 'upbeat', 'cine', 'lofi', 'tech', 'none'].includes(r.track) ? { track: r.track } : {}), ...(+r.musicVol ? { musicVol: Math.min(1, Math.max(0.05, +r.musicVol)) } : {}), ...(+r.rate ? { rate: Math.min(1.4, Math.max(0.7, +r.rate)) } : {}), ...(r.look ? { look: String(r.look) } : {}) });
+      else setPhase('style', { ...(['none', 'cine', 'doc', 'moody', 'vivid'].includes(r.grade) ? { grade: r.grade } : {}), ...(['cross', 'zoom'].includes(r.trans) ? { trans: r.trans } : {}), ...(typeof r.captions === 'boolean' ? { captions: r.captions } : {}), ...(+r.musicVol ? { musicVol: Math.min(1, Math.max(0.05, +r.musicVol)) } : {}), ...(+r.rate ? { rate: Math.min(1.4, Math.max(0.7, +r.rate)) } : {}), ...(r.look ? { look: String(r.look) } : {}) });
       msg = 'Ajustado con IA.';
     } catch (e: any) { msg = 'La IA no respondió (' + String(e.message).slice(0, 60) + '); apliqué reglas locales. ' + localRefine(phase, t, getProject()); }
   } else msg = localRefine(phase, t, p);

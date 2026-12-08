@@ -14,7 +14,7 @@ export const useLog = (scope?: string) => {
 };
 
 /** Error de red/API con clasificación, para poder explicarlo en español. */
-export type ErrKind = 'nokey' | 'auth' | 'quota' | 'notfound' | 'badinput' | 'server' | 'cors' | 'network' | 'timeout' | 'codec' | 'ffmpeg' | 'record' | 'empty' | 'other';
+export type ErrKind = 'nokey' | 'auth' | 'quota' | 'notfound' | 'badinput' | 'server' | 'cors' | 'network' | 'timeout' | 'codec' | 'ffmpeg' | 'record' | 'empty' | 'tts' | 'other';
 export class ApiError extends Error {
   constructor(public kind: ErrKind, message: string, public status?: number, public provider?: string) { super(message); this.name = 'ApiError'; }
 }
@@ -47,6 +47,7 @@ export function explainError(e: any, provider?: string): Explained {
     ffmpeg: ['Fallo de FFmpeg', 'ffmpeg.wasm no se descargó o falló al procesar. Necesita internet la primera vez (CDN jsDelivr/unpkg). Reintenta con conexión.'],
     record: ['Este dispositivo no puede grabar vídeo desde Canvas', 'Falta MediaRecorder/captureStream en el WebView. Actualiza «Android System WebView» desde Google Play.'],
     empty: ['Sin resultados', 'El proveedor no devolvió ningún clip para esta búsqueda. Cambia las palabras clave del guion o usa el modo alternativo.'],
+    tts: ['No se pudo generar la voz', 'El motor de voz falló o no tiene el idioma instalado. Instala la voz en Ajustes › Idioma › Salida de texto a voz, usa ElevenLabs/OpenAI con clave, o continúa sin locución.'],
     other: ['Error inesperado', msg.slice(0, 220)],
   };
   const [title, fix] = M[kind];

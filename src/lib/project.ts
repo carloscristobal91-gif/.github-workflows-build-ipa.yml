@@ -16,7 +16,7 @@ export interface Project {
   v: 1; id: string; sampleId?: string; cur: PhaseId;
   concept: Meta & { idea: string; title: string; aspect: Aspect; tone: string };
   script: Meta & { scenes: MScene[]; topic: string };
-  style: Meta & { grade: 'none' | 'cine' | 'doc' | 'moody' | 'vivid'; trans: 'cross' | 'zoom'; captions: boolean; track: string; musicVol: number; duck: boolean; duckLevel: number; engine: 'web' | 'openai' | 'eleven' | 'tone'; lang: string; rate: number; oaVoice: string; voiceURI: string; speakLive: boolean; look: string };
+  style: Meta & { grade: 'none' | 'cine' | 'doc' | 'moody' | 'vivid'; trans: 'cross' | 'zoom'; captions: boolean; musicName: string; musicVol: number; duck: boolean; duckLevel: number; engine: 'auto' | 'eleven' | 'openai' | 'native' | 'none'; lang: string; rate: number; oaVoice: string; look: string };
   generate: Meta & { videoId?: string; engine?: string; seconds?: number; lowBitrate: boolean };
   export: Meta & { fileName: string; saved: boolean };
 }
@@ -25,12 +25,12 @@ export const emptyProject = (): Project => ({
   v: 1, id: Math.random().toString(36).slice(2), cur: 'concept',
   concept: { ...meta(), idea: '', title: '', aspect: '9:16', tone: '' },
   script: { ...meta(), scenes: [], topic: '' },
-  style: { ...meta(), grade: 'cine', trans: 'cross', captions: true, track: 'chill', musicVol: 0.45, duck: true, duckLevel: 0.25, engine: 'tone', lang: 'es', rate: 1, oaVoice: 'nova', voiceURI: '', speakLive: true, look: '' },
+  style: { ...meta(), grade: 'cine', trans: 'cross', captions: true, musicName: '', musicVol: 0.45, duck: true, duckLevel: 0.25, engine: 'auto', lang: 'es', rate: 1, oaVoice: 'nova', look: '' },
   generate: { ...meta(), lowBitrate: false },
   export: { ...meta(), fileName: '', saved: false },
 });
 const KEY = 'avs.project.v1';
-let cur: Project = (() => { try { const p = JSON.parse(localStorage.getItem(KEY) || 'null'); if (p?.v === 1) return { ...emptyProject(), ...p }; } catch { /* */ } return emptyProject(); })();
+let cur: Project = (() => { try { const p = JSON.parse(localStorage.getItem(KEY) || 'null'); if (p?.v === 1) { const e = emptyProject(); const st = { ...e.style, ...(p.style ?? {}) } as any; if (!['auto', 'eleven', 'openai', 'native', 'none'].includes(st.engine)) st.engine = 'auto'; if (typeof st.musicName !== 'string') st.musicName = ''; delete st.track; return { ...e, ...p, style: st }; } } catch { /* */ } return emptyProject(); })();
 const subs = new Set<() => void>(); let t = 0;
 const emit = () => { subs.forEach((f) => f()); clearTimeout(t); t = window.setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(cur)); } catch { /* sin almacenamiento */ } }, 250); };
 export const getProject = () => cur;

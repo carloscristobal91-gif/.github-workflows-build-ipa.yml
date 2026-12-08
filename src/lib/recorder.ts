@@ -19,7 +19,7 @@ export const lastRecording = { mime: '', audio: 'silent' as 'mix' | 'silent', bi
 /** Pista de audio silenciosa: garantiza que el archivo siempre tenga canal de audio (reproductores y editores no lo marcan como corrupto). */
 function silentAudio(): { track: MediaStreamTrack | null; close: () => void } {
   try {
-    const ac = newAudioContext(); const d = ac.createMediaStreamDestination(); const o = ac.createOscillator(); const g = ac.createGain(); g.gain.value = 0; o.connect(g); g.connect(d); o.start();
+    const ac = newAudioContext(); const d = ac.createMediaStreamDestination(); const o = ac.createBufferSource(); o.buffer = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); o.loop = true; o.connect(d); o.start();
     return { track: d.stream.getAudioTracks()[0] ?? null, close: () => { try { o.stop(); ac.close(); } catch { /* */ } } };
   } catch { return { track: null, close: () => {} }; }
 }
