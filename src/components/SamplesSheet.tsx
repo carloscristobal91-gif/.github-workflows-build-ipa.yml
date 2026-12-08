@@ -1,30 +1,29 @@
-import { useState } from 'react';
-import { Loader2, Play, FlaskConical } from 'lucide-react';
+import { useMemo } from 'react';
+import { Sparkles } from 'lucide-react';
 import { BottomSheet, Btn } from './ui';
 import { useApp } from '../store';
-import { SAMPLES, loadSample } from '../lib/samples';
-import { explainError } from '../lib/log';
+import { TEMPLATES, applyTemplate, paletteOf } from '../lib/templates';
+import { motionThumb } from '../lib/motion';
 
+/** Selector visual de plantillas: miniaturas generadas con el mismo motor vectorial local que renderiza el vídeo. */
 export default function SamplesSheet() {
-  const app = useApp(); const [busy, setBusy] = useState(''); const [err, setErr] = useState('');
-  const go = async (id: string) => {
-    const s = SAMPLES.find((x) => x.id === id)!; setBusy(id); setErr('');
-    try { const it = await loadSample(s, app.addVideo); app.setSamplesOpen(false); app.setTab('montage'); app.play(it); app.toast(`✓ Ejemplo «${s.title}» cargado en todas las fases`); }
-    catch (e: any) { const ex = explainError(e); setErr(`${ex.title}. ${e.message}`); app.toast('❌ No se pudo cargar el ejemplo'); } finally { setBusy(''); }
-  };
+  const app = useApp();
+  const thumbs = useMemo(() => (app.samplesOpen ? TEMPLATES.map((t) => { try { const s = t.scenes[0]; return motionThumb({ title: s.title, sub: s.sub, text: s.text, art: s.art }, paletteOf(t.pal), 135, 240, 2.2); } catch { return ''; } }) : []), [app.samplesOpen]);
+  const pick = (id: string) => { const t = TEMPLATES.find((x) => x.id === id)!; applyTemplate(t); app.setSamplesOpen(false); app.setTab('montage'); app.toast(`✓ Plantilla «${t.title}» lista. Ve al paso 3 para generarla`); };
   return (
-    <BottomSheet open={app.samplesOpen} onClose={() => app.setSamplesOpen(false)} title="Vídeos y proyectos de ejemplo" tall>
-      <p className="text-xs text-zinc-400 mb-3 flex gap-2"><FlaskConical size={15} className="shrink-0" /> Cada ejemplo reproduce un vídeo real y rellena Concepto, Guion, Estilo y Generación para que pruebes sugerencias y exportación. Funcionan sin conexión (archivos locales H.264).</p>
-      {err && <div className="mb-3 rounded-2xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200">{err}</div>}
-      <div className="space-y-3 pb-4">
-        {SAMPLES.map((s) => (
-          <div key={s.id} className="flex gap-3 bg-ink-800 rounded-2xl p-2.5 border border-white/5">
-            <img src={s.poster} alt="" className="w-[72px] h-[128px] object-cover rounded-xl bg-black shrink-0" onError={(e) => { (e.currentTarget as HTMLImageElement).style.visibility = 'hidden'; }} />
-            <div className="flex-1 min-w-0 flex flex-col"><div className="font-bold">{s.title}</div><div className="text-xs text-zinc-400">{s.blurb}</div><div className="text-[11px] text-zinc-500 mt-1 line-clamp-2">{s.idea}</div>
-              <Btn variant="hot" className="mt-auto w-full" onClick={() => go(s.id)} disabled={!!busy}>{busy === s.id ? <Loader2 className="animate-spin" size={17} /> : <Play size={17} />} {busy === s.id ? 'Cargando…' : 'Cargar ejemplo'}</Btn></div>
-          </div>
+    <BottomSheet open={app.samplesOpen} onClose={() => app.setSamplesOpen(false)} title="Plantillas de ejemplo" tall>
+      <p className="text-xs text-zinc-400 mb-3 flex gap-2"><Sparkles size={15} className="shrink-0 mt-0.5" /> Elige una plantilla: se rellenan idea, guion con ilustraciones animadas y colores. Funcionan sin claves de API y puedes editar todo después.</p>
+      <div className="grid grid-cols-2 gap-3 pb-4">
+        {TEMPLATES.map((t, i) => (
+          <button key={t.id} onClick={() => pick(t.id)} className="text-left bg-ink-800 rounded-2xl p-2 border border-white/5 active:scale-[0.98] transition">
+            <div className="aspect-[9/16] w-full rounded-xl overflow-hidden bg-black">{thumbs[i] ? <img src={thumbs[i]} alt="" className="w-full h-full object-cover" /> : null}</div>
+            <div className="text-[10px] font-bold text-brand-soft uppercase tracking-wider mt-2">{t.kind}</div>
+            <div className="font-bold text-[13px] leading-tight">{t.title}</div>
+            <div className="text-[11px] text-zinc-500 mt-0.5">{t.blurb} · {t.scenes.length} escenas</div>
+          </button>
         ))}
       </div>
+      <Btn variant="ghost" className="w-full" onClick={() => app.setSamplesOpen(false)}>Cerrar</Btn>
     </BottomSheet>
   );
 }

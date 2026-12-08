@@ -27,7 +27,7 @@ export async function fetchClip(eng: Exclude<Eng, 'local'>, q: { query: string; 
   if (eng === 'ai') { const r = await aiVideoClip(q.prompt, ratio, onStatus); url = r.url; engine = r.engine; }
   else {
     let hit = null as Awaited<ReturnType<typeof stockClip>>; let any = null as typeof hit;
-    for (const query of [q.query, q.query.split(' ')[0], localKeywords(q.idea ?? q.query)]) { for (let sk = 0; sk < 3 && !hit; sk++) { const h = await stockClip(eng, query, ratio, sk); if (h) { any ??= h; if (!used.has(h.url)) hit = h; } } if (hit) break; }
+    for (const query of [...new Set([q.query, localKeywords(q.query), q.query.split(' ')[0], localKeywords(q.idea ?? q.query)])]) { for (let sk = 0; sk < 3 && !hit; sk++) { const h = await stockClip(eng, query, ratio, sk); if (h) { any ??= h; if (!used.has(h.url)) hit = h; } } if (hit) break; }
     hit ??= any; // si todo lo encontrado ya se usó en otra escena, se reutiliza antes que fallar
     if (!hit) throw new ApiError('empty', `${ENG_LABEL[eng]}: sin resultados para «${q.query}»`, undefined, ENG_LABEL[eng]);
     used.add(hit.url); url = hit.url; engine = hit.engine; kind = hit.kind;

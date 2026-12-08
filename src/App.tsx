@@ -30,7 +30,7 @@ export default function App() {
         <header className="shrink-0 h-12 px-3 flex items-center justify-between bg-black pt-[var(--safe-t)] box-content">
           <div className="flex items-center gap-2"><span className="w-7 h-7 rounded-lg bg-gradient-to-br from-brand to-brand-hot grid place-items-center text-xs font-black">▶</span><span className="font-extrabold text-[15px] tracking-tight">AI Video Studio</span><span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${s.mode === 'cloud' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/15 text-amber-300'}`}>{s.mode === 'cloud' ? 'CLOUD' : 'LOCAL'}</span></div>
           <div className="flex">
-            <button onClick={() => app.setSamplesOpen(true)} className="w-11 h-11 grid place-items-center text-amber-300" aria-label="Cargar vídeo o proyecto de ejemplo"><FlaskConical size={20} /></button>
+            <button onClick={() => app.setSamplesOpen(true)} className="w-11 h-11 grid place-items-center text-amber-300" aria-label="Plantillas de ejemplo"><FlaskConical size={20} /></button>
             <button onClick={() => app.setGalleryOpen(true)} className="w-11 h-11 grid place-items-center text-zinc-300 relative" aria-label="Galería"><GalerIcon size={21} />{videos.length > 0 && <span className="absolute top-1.5 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-brand text-[10px] font-bold grid place-items-center">{videos.length}</span>}</button>
             <button onClick={() => app.setSettingsOpen(true)} className="w-11 h-11 grid place-items-center text-zinc-300" aria-label="Ajustes"><Settings size={21} /></button>
           </div>

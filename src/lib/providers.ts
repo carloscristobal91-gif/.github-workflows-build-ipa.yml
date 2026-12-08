@@ -173,27 +173,30 @@ export async function pexelsPhoto(q: string, ratio: Ratio, skip = 0): Promise<St
   const p = (d.photos ?? [])[skip]; if (!p) return null;
   return { url: ratio === '9:16' ? p.src.portrait ?? p.src.large2x : ratio === '16:9' ? p.src.landscape ?? p.src.large2x : p.src.large2x, kind: 'image', engine: 'Pexels foto', credit: p.photographer };
 }
+/** Etiquetas que delatan clips de pantalla verde / plantillas: nunca deben aparecer en el vídeo. */
+export const BAD_TAGS = /green\s*-?\s*screen|greenscreen|chroma|croma|template|plantilla/i;
 export async function pixabayVideo(q: string, ratio: Ratio, skip = 0): Promise<StockHit | null> {
   const key = getSettings().pixabayKey; if (!key) throw new ApiError('nokey', 'Falta clave Pixabay', undefined, 'Pixabay');
   const d = await (await http('Pixabay', `https://pixabay.com/api/videos/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(q)}&per_page=20&safesearch=true`)).json();
   const want = ratio === '9:16' ? 0.56 : ratio === '16:9' ? 1.78 : 1;
-  const hits = (d.hits ?? []).map((h: any) => ({ h, v: h.videos?.large?.url ? h.videos.large : h.videos?.medium })).filter((x: any) => x.v?.url && x.h.duration >= 3)
+  const hits = (d.hits ?? []).map((h: any) => ({ h, v: h.videos?.large?.url ? h.videos.large : h.videos?.medium })).filter((x: any) => x.v?.url && x.h.duration >= 3 && !BAD_TAGS.test(`${x.h.tags ?? ''} ${x.h.pageURL ?? ''}`))
     .sort((a: any, b: any) => Math.abs(a.v.width / a.v.height - want) - Math.abs(b.v.width / b.v.height - want));
   const x = hits[skip]; return x ? { url: x.v.url, kind: 'video', engine: `Pixabay ${x.v.width}×${x.v.height}`, credit: x.h.user } : null;
 }
 export async function pixabayPhoto(q: string, ratio: Ratio, skip = 0): Promise<StockHit | null> {
   const key = getSettings().pixabayKey; if (!key) throw new ApiError('nokey', 'Falta clave Pixabay', undefined, 'Pixabay');
   const d = await (await http('Pixabay', `https://pixabay.com/api/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(q)}&image_type=photo&orientation=${ratio === '9:16' ? 'vertical' : ratio === '16:9' ? 'horizontal' : 'all'}&per_page=10&safesearch=true`)).json();
-  const h = (d.hits ?? [])[skip]; return h ? { url: h.largeImageURL, kind: 'image', engine: 'Pixabay foto', credit: h.user } : null;
+  const h = (d.hits ?? []).filter((x: any) => !BAD_TAGS.test(String(x.tags ?? '')))[skip]; return h ? { url: h.largeImageURL, kind: 'image', engine: 'Pixabay foto', credit: h.user } : null;
 }
 export async function stockClip(provider: 'pexels' | 'pixabay', q: string, ratio: Ratio, skip = 0): Promise<StockHit | null> {
   const fv = provider === 'pexels' ? pexelsVideo : pixabayVideo, fp = provider === 'pexels' ? pexelsPhoto : pixabayPhoto;
   return (await fv(q, ratio, skip)) ?? (await fp(q, ratio, skip));
 }
 
-// Palabras clave locales si no hay LLM (ES/EN): sustantivos largos, sin palabras vacías.
-const STOP = new Set('de la el los las un una unos unas y o a en con por para que se su sus al del lo es son más mas muy como cuando donde sin sobre entre este esta estos estas the and for with that this from your you are our can will have has not but all any por pero ya tu tus mi mis te nos'.split(' '));
+// Palabras clave locales si no hay LLM (ES/EN): solo sustantivos "núcleo" (sin verbos, pronombres ni palabras vacías).
+const STOP = new Set('de la el los las un una unos unas y o a en con por para que se su sus al del lo es son más mas muy como cuando donde sin sobre entre este esta estos estas ese esa eso esos esas the and for with that this from your you are our can will have has not but all any each tiene tienen hace hacen puede pueden quiero quieres haz hacer ser estar tener todo toda todos todas cada algo nada mucho mucha muchos muchas poco pocas otro otra otros otras mismo misma tambien también aqui aquí alli allí ahora hoy siempre nunca entonces luego despues después antes primero segundo tercero cuarto paso pasos cosa cosas vez veces manera forma tipo parte gente persona personas vídeo video reel mi mis tu tus nos nuestro nuestra nuestros nuestras vuestro'.split(' '));
+const VERBISH = /(ar|er|ir|ando|iendo|ado|ido|aba|aban|amos|emos|imos|an|en|ará|erá|irá|aría|ería|aron|ieron|ase|ese|ara|iera)$/;
 export function localKeywords(...texts: string[]): string {
-  const w = texts.join(' ').toLowerCase().replace(/[^a-záéíóúñü\s]/g, ' ').split(/\s+/).filter((x) => x.length > 3 && !STOP.has(x));
+  const w = texts.join(' ').toLowerCase().normalize('NFC').replace(/[^a-záéíóúñü\s]/g, ' ').split(/\s+/).filter((x) => x.length > 3 && !STOP.has(x) && !(VERBISH.test(x) && x.length < 9));
   return [...new Set(w)].sort((a, b) => b.length - a.length).slice(0, 3).join(' ') || 'abstract background';
 }

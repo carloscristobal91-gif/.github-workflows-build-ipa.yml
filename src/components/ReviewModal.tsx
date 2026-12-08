@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Scissors, Undo2, Loader2, Save, AlertTriangle, Volume2, VolumeX } from 'lucide-react';
 import { useApp } from '../store';
 import { Btn, fmtTime } from './ui';
@@ -25,10 +25,11 @@ export default function ReviewModal() {
   const isVideo = review.kind === 'video'; const e = ext(review.mime); const fileName = `${name.replace(/\.(mp4|webm|jpg|mp3)$/i, '') || 'video'}.${e}`;
   const bytes = review.blob.size; const mb = (bytes / 1048576).toFixed(2);
   const codec = (review.codec ?? review.mime).replace('video/', '').replace(';codecs=', ' · ').replace(/,/g, ' + ');
-  const save = async () => {
+  const save = async (ev: React.MouseEvent) => {
+    if (!ev.isTrusted) { logAdd('warn', 'guardar', 'Se ignoró un intento de guardado que no vino de un toque del usuario'); return; } // nada guarda sin un toque real
     setBusy(true); setErr(null);
     try {
-      const r = isVideo ? await saveToGallery(review.blob, fileName) : ((await shareNative(review.blob, fileName)) ? ({ via: 'share', where: 'menú de compartir' } as SaveResult) : await saveToGallery(review.blob, fileName));
+      const r = isVideo ? await saveToGallery(review.blob, fileName, 'user-click') : ((await shareNative(review.blob, fileName)) ? ({ via: 'share', where: 'menú de compartir' } as SaveResult) : await saveToGallery(review.blob, fileName, 'user-click'));
       setDone(r); setPhase('export', { saved: true, fileName: name }, false); markDone('export'); toast(r.via === 'gallery' ? '✅ Guardado en la galería' : r.via === 'share' ? 'Elige dónde guardarlo en el menú' : '✅ Descargado');
     } catch (x: any) { const ex = explainError(x); logAdd('error', 'guardar', ex.title + ' · ' + ex.detail); setErr(ex); } finally { setBusy(false); }
   };
@@ -41,7 +42,8 @@ export default function ReviewModal() {
           {isVideo ? <SafeVideo key={review.id} src={url} poster={review.thumb} autoPlay loop className="max-h-[42dvh] w-full" label="Vista previa del vídeo" onMeta={(v) => { setDim({ w: v.videoWidth, h: v.videoHeight }); if (isFinite(v.duration) && v.duration > 0) setDur(v.duration); }} />
             : review.kind === 'image' ? <img src={url} className="max-h-[42dvh] object-contain" /> : <audio src={url} controls className="w-full" />}
         </div>
-        <div className="grid grid-cols-2 gap-2 text-sm">
+        <details className="rounded-2xl bg-ink-800/60 px-3 py-2"><summary className="text-xs text-zinc-400 min-h-[36px] flex items-center cursor-pointer">Detalles del archivo</summary>
+        <div className="grid grid-cols-2 gap-2 text-sm mt-2">
           {([
             ['Resolución', dim ? `${dim.w} × ${dim.h} px` : review.width ? `${review.width} × ${review.height} px` : '—'],
             ['Duración', dur ? `${fmtTime(dur)} (${dur.toFixed(1)} s)` : '—'],
@@ -49,6 +51,7 @@ export default function ReviewModal() {
             ['Tamaño', `${mb} MB`],
           ] as const).map(([k, v]) => <div key={k} className="bg-ink-800 rounded-xl px-3 py-2"><div className="text-[11px] text-zinc-500">{k}</div><div className="font-bold text-[13px] break-words">{v}</div></div>)}
         </div>
+        </details>
         <div className="flex items-center gap-2 text-xs text-zinc-400">
           {review.audio === 'silent' ? <><VolumeX size={14} className="text-amber-400" /> Pista de audio silenciosa (esta herramienta no genera sonido)</> : <><Volume2 size={14} className="text-emerald-400" /> Con audio</>}
           <span className="ml-auto">{bytes.toLocaleString('es-ES')} bytes</span>
@@ -62,15 +65,13 @@ export default function ReviewModal() {
           <div className="space-y-3">
             <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm"><div className="font-bold text-emerald-300 flex gap-2 items-center"><Check size={18} /> {done.via === 'gallery' ? 'Vídeo guardado en tu galería' : done.via === 'share' ? 'Menú de compartir abierto' : 'Descarga iniciada'}</div>
               <div className="text-xs text-zinc-300 mt-1">{done.via === 'gallery' ? `Ruta: ${done.where}. Ya puedes verlo en la app Galería/Fotos.` : done.note ?? done.where}</div></div>
-            <Btn variant="primary" className="w-full min-h-[52px]" onClick={closeReview}>Cerrar</Btn>
+            <Btn variant="primary" className="w-full min-h-[52px]" onClick={closeReview}>Editar o crear otro</Btn>
           </div>
         ) : (
           <div className="space-y-2">
-            <p className="text-base font-extrabold text-center py-1">¿Quieres mandar este vídeo a tu galería?</p>
-            <Btn variant="hot" className="w-full min-h-[56px] text-base" onClick={save} disabled={busy}>{busy ? <Loader2 className="animate-spin" size={19} /> : <Save size={19} />} Sí, guardar en galería</Btn>
-            {isVideo && <Btn variant="soft" className="w-full min-h-[52px]" onClick={() => sendToFFmpeg(review)} disabled={busy}><Scissors size={18} /> Editar en FFmpeg Skill</Btn>}
-            <Btn variant="ghost" className="w-full min-h-[52px]" onClick={closeReview} disabled={busy}><Undo2 size={18} /> No, volver a editar</Btn>
-            <p className="text-[11px] text-zinc-500 text-center">El vídeo queda en la galería interna de la app (sin duplicar) hasta que decidas.</p>
+            <Btn variant="hot" className="w-full min-h-[56px] text-base" onClick={save} disabled={busy}>{busy ? <Loader2 className="animate-spin" size={19} /> : <Save size={19} />} Guardar en galería</Btn>
+            <Btn variant="ghost" className="w-full min-h-[52px]" onClick={closeReview} disabled={busy}><Undo2 size={18} /> Editar o crear otro</Btn>
+            <p className="text-[11px] text-zinc-500 text-center">Nada se guarda en tu teléfono hasta que pulses «Guardar en galería».</p>
           </div>
         )}
       </div>

@@ -32,7 +32,8 @@ export async function shareNative(blob: Blob, name: string): Promise<boolean> {
 
 export interface SaveResult { via: 'gallery' | 'share' | 'download'; where: string; note?: string }
 /** Guarda en la galería de Android (Movies/AI Video Studio). Si el sistema lo restringe, ofrece compartir e informa. */
-export async function saveToGallery(blob: Blob, name: string): Promise<SaveResult> {
+/** Solo se invoca desde el botón «Guardar en galería» (el token exige un gesto explícito del usuario; no hay ningún guardado automático). */
+export async function saveToGallery(blob: Blob, name: string, _gesture: 'user-click'): Promise<SaveResult> {
   const mime = blob.type || (name.endsWith('.mp4') ? 'video/mp4' : 'video/webm');
   if (!isNative()) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 8000);
