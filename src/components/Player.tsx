@@ -5,7 +5,7 @@ import { useApp } from '../store';
 const NAMES = { hyperframes: 'Hyperframes · vista previa', animate: 'Animate · shader en vivo', ffmpeg: 'FFmpeg Skill', studio3d: 'Estudio 3D · en vivo', montage: 'Open Montage' } as const;
 
 export default function Player() {
-  const { setSlot, playing, play, tab } = useApp();
+  const { setSlot, playing, play, tab, review } = useApp();
   const [small, setSmall] = useState(false);
   const url = useMemo(() => (playing ? URL.createObjectURL(playing.blob) : ''), [playing]);
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
@@ -17,7 +17,7 @@ export default function Player() {
       {!playing && tab === 'ffmpeg' && <div className="absolute inset-0 grid place-items-center text-zinc-600 text-sm text-center px-8">Elige un vídeo para verlo aquí y editarlo con 41 herramientas</div>}
       {playing && (
         <div className="absolute inset-0 bg-black">
-          {(playing.kind === 'video' || playing.kind === 'audio') && <video key={playing.id} src={url} controls autoPlay loop playsInline className="w-full h-full object-contain" />}
+          {(playing.kind === 'video' || playing.kind === 'audio') && <video key={playing.id} src={url} controls autoPlay={!review} muted={!!review} ref={(el) => { if (el && review) el.pause(); }} loop playsInline className="w-full h-full object-contain" />}
           {playing.kind === 'image' && <img src={url} className="w-full h-full object-contain" />}
           {playing.kind === 'text' && <pre className="p-4 text-xs text-zinc-300 overflow-auto h-full whitespace-pre-wrap">{txt}</pre>}
         </div>

@@ -7,8 +7,12 @@ import { Btn, Card, Label, Progress, Slider } from '../components/ui';
 import { STYLES, STYLE_PROMPTS, StyleGL, extractStyle } from '../lib/styleGL';
 import { loadStyles, saveStyle } from '../lib/db';
 import { uid, type CustomStyle, type VideoItem } from '../types';
-import { getSettings } from '../lib/settings';
+import { getSettings, hasAIVideo } from '../lib/settings';
 import { falStylizeFrame } from '../lib/apiClient';
+import { aiStyleClip, downloadBlob } from '../lib/providers';
+import { loadVisual } from '../lib/compose';
+import PhaseMonitor, { type PhaseView } from '../components/PhaseMonitor';
+import { explainError, logAdd, logClear } from '../lib/log';
 import { startRecording } from '../lib/recorder';
 import { registerAgent } from '../lib/agents';
 
@@ -35,6 +39,8 @@ export default function Animate({ active }: { active: boolean }) {
   const [extracting, setExtracting] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiImg, setAiImg] = useState<string | null>(null);
+  const [phases, setPhases] = useState<PhaseView[]>([{ id: 'ai', label: 'Generación IA (fotograma → vídeo)', state: 'idle' }, { id: 'render', label: 'Renderizado y mezcla', state: 'idle' }]);
+  const setPh = (id: string, p: Partial<PhaseView>) => setPhases((ps) => ps.map((x) => (x.id === id ? { ...x, ...p } : x)));
   const vid = useRef<HTMLVideoElement | null>(null); const demoC = useRef<HTMLCanvasElement | null>(null);
   const state = useRef({ style, intensity, custom }); state.current = { style, intensity, custom };
   const cvRef = useRef<HTMLCanvasElement | null>(null); cvRef.current = cv;
@@ -89,30 +95,47 @@ export default function Animate({ active }: { active: boolean }) {
   const render = async (): Promise<string> => {
     if (!canRecord()) { app.toast(recordError()); return recordError(); }
     for (let i = 0; i < 30 && !cvRef.current; i++) await new Promise((r) => setTimeout(r, 100));
-    const cv = cvRef.current; if (!cv) return 'Abre la pestaña Animate'; app.play(null); rendering.current = true; setProg(0); app.setBusy('animate', true);
+    const cv = cvRef.current; if (!cv) return 'Abre la pestaña Animate'; app.play(null); rendering.current = true; setProg(0); app.setBusy('animate', true); setPh('render', { state: 'run', err: undefined, engine: 'Shader WebGL local (bordes · grano · halación)', detail: 'grabando…' }); logAdd('info', 'animate', 'Render local con shader WebGL + MediaRecorder');
     const v = vid.current; const dur = v ? Math.min(60, v.duration || 8) : 6;
     let aud: MediaStream | null = null; try { if (v) { v.muted = false; aud = (v as any).captureStream?.() ?? null; if (aud && !aud.getAudioTracks().length) aud = null; } } catch { /* */ }
     if (v) { v.currentTime = 0; await v.play().catch(() => {}); }
-    const rec = startRecording(cv, 30, aud ? new MediaStream(aud.getAudioTracks()) : null, 7_000_000); const t0 = performance.now();
+    let rec; try { rec = startRecording(cv, 30, aud ? new MediaStream(aud.getAudioTracks()) : null, 7_000_000); } catch (e: any) { rendering.current = false; setProg(null); app.setBusy('animate', false); const ex = explainError(e); setPh('render', { state: 'err', err: ex }); logAdd('error', 'animate', ex.title + ' · ' + ex.detail); return ex.title; }
+    const t0 = performance.now();
     await new Promise<void>((res) => { const tick = () => { const p = (performance.now() - t0) / 1000 / dur; setProg(Math.min(1, p)); if (p >= 1 || (v && v.ended)) res(); else requestAnimationFrame(tick); }; tick(); });
-    const blob = await rec.stop(); if (v) v.muted = true; rendering.current = false; setProg(null); app.setBusy('animate', false);
+    let blob: Blob; try { blob = await rec.stop(); } catch (e: any) { if (v) v.muted = true; rendering.current = false; setProg(null); app.setBusy('animate', false); const ex = explainError(e); setPh('render', { state: 'err', err: ex }); logAdd('error', 'animate', ex.title + ' · ' + ex.detail); return ex.title; }
+    if (v) v.muted = true; rendering.current = false; setProg(null); app.setBusy('animate', false); setPh('render', { state: 'ok', detail: `${(blob.size / 1048576).toFixed(1)} MB` });
     const nm = styleRef.current.startsWith('c:') ? custom.find((c) => 'c:' + c.id === styleRef.current)?.name ?? 'Estilo' : STYLES[+styleRef.current].name;
     const it = await app.addVideo({ blob, name: `Animate · ${nm}`, source: 'animate', duration: dur }); app.play(it); app.toast('Vídeo estilizado guardado'); return `Renderizado "${it.name}" (${dur.toFixed(1)} s)`;
   };
+  const frameBlob = async (): Promise<Blob> => { if (!cv) throw new Error('Lienzo no disponible'); return new Promise((r, j) => cv.toBlob((b) => (b ? r(b) : j(new Error('No se pudo capturar el fotograma (canvas contaminado por CORS)'))), 'image/jpeg', 0.88)); };
+  const stylePrompt = () => { const sk = styleRef.current; return sk.startsWith('c:') ? 'stylized illustration matching the reference palette, cinematic' : STYLE_PROMPTS[+sk]; };
   const aiFrame = async () => {
     const s = getSettings(); if (s.mode !== 'cloud' || !s.falKey) return app.toast('Activa Modo Cloud y añade tu clave Fal.ai en Ajustes');
-    if (!cv) return; setAiBusy(true);
-    try {
-      const frame: Blob = await new Promise((r) => cv.toBlob((b) => r(b!), 'image/jpeg', 0.85));
-      const sk = styleRef.current; const prompt = sk.startsWith('c:') ? 'stylized illustration matching the reference palette' : STYLE_PROMPTS[+sk];
-      setAiImg(await falStylizeFrame(frame, prompt, intensity / 100));
-    } catch (e: any) { app.toast('Fal.ai: ' + String(e.message).slice(0, 120)); } finally { setAiBusy(false); }
+    setAiBusy(true);
+    try { setAiImg(await falStylizeFrame(await frameBlob(), stylePrompt(), intensity / 100)); }
+    catch (e: any) { const ex = explainError(e, 'Fal.ai'); app.toast(ex.title); logAdd('error', 'animate', ex.title + ' · ' + ex.detail); } finally { setAiBusy(false); }
   };
-  const saveAi = async () => { if (!aiImg) return; const b = await (await fetch(aiImg)).blob(); await app.addVideo({ blob: b, name: 'Animate · fotograma IA', source: 'animate', kind: 'image', silent: true }); app.toast('Fotograma guardado en la galería'); };
+  /** Transferencia de estilo real por IA: fotograma clave → estilizado (FLUX) → animación image-to-video (Kling/Wan/Luma). */
+  const aiAnimate = async (): Promise<string> => {
+    if (!hasAIVideo()) { app.toast('Añade una clave Fal.ai o Replicate y activa el Modo Cloud'); return 'Sin clave de IA'; }
+    logClear(); setPhases((p) => p.map((x) => ({ ...x, state: 'idle', err: undefined, detail: undefined }))); setAiBusy(true); app.setBusy('animate', true);
+    setPh('ai', { state: 'run', err: undefined, engine: getSettings().aiProvider === 'replicate' ? 'Replicate' : 'Fal.ai', detail: 'capturando fotograma…' });
+    try {
+      const frame = await frameBlob(); const dims = dims_(); const r = await aiStyleClip(frame, stylePrompt(), dims, intensity / 100, (x) => setPh('ai', { detail: x }));
+      setPh('ai', { engine: r.engine, detail: 'descargando clip…' }); logAdd('info', 'animate', `Clip IA listo en ${r.engine}; descargando`, r.engine);
+      const blob = await downloadBlob(r.url, 'IA'); const v = await loadVisual(blob, r.engine, 'video'); const d = (v.el as HTMLVideoElement).duration || 5; v.dispose();
+      setPh('ai', { state: 'ok', detail: `${(blob.size / 1048576).toFixed(1)} MB` }); logAdd('ok', 'animate', `Clip IA ${(blob.size / 1048576).toFixed(1)} MB (${blob.type || 'video/mp4'})`, r.engine);
+      const it = await app.addVideo({ blob, name: `Animate IA · ${r.engine.split('·')[1]?.trim() ?? 'IA'}`, source: 'animate', duration: d }); return `Clip IA generado: ${it.name}`;
+    } catch (e: any) { const ex = explainError(e); setPh('ai', { state: 'err', err: ex, altLabel: 'fotograma estilizado' }); logAdd('error', 'animate', `${ex.title} · ${ex.detail}`); app.toast(ex.title); return ex.title; }
+    finally { setAiBusy(false); app.setBusy('animate', false); }
+  };
+  const dims_ = (): '9:16' | '16:9' | '1:1' => { const r = dims.w / dims.h; return r > 1.3 ? '16:9' : r < 0.8 ? '9:16' : '1:1'; };
+  const saveAi = async () => { if (!aiImg) return; const b = await downloadBlob(aiImg, 'Fal.ai'); await app.addVideo({ blob: b, name: 'Animate · fotograma IA', source: 'animate', kind: 'image', silent: true }); app.toast('Fotograma guardado en la galería'); };
 
-  const rRef = useRef(render); rRef.current = render;
+  const rRef = useRef(render); rRef.current = render; const aiRef = useRef(aiAnimate); aiRef.current = aiAnimate;
   useEffect(() => {
     registerAgent('animate', {
+      aiAnimate: () => aiRef.current(),
       apply: (a) => { const i = Math.max(0, Math.min(6, +a.style || 0)); setStyleKey(String(i)); setStyle(i); if (a.intensity != null) setIntensity(Math.max(0, Math.min(100, +a.intensity))); return `Estilo aplicado: ${STYLES[i].name}`; },
       render: async () => { await new Promise((r) => setTimeout(r, 500)); return rRef.current(); },
     });
@@ -175,12 +198,15 @@ export default function Animate({ active }: { active: boolean }) {
         {prog !== null && <Progress value={prog} label="Grabando con shader (tiempo real)…" />}
         <Btn variant="primary" className="w-full min-h-[52px]" onClick={render} disabled={prog !== null}><Sparkles size={18} /> Renderizar y guardar vídeo</Btn>
         <Card className="space-y-2">
-          <Label right={<span className={`text-[11px] font-bold ${st ? 'text-emerald-400' : 'text-zinc-500'}`}>{st ? '● Fal.ai listo' : 'Requiere Modo Cloud'}</span>}>Renderizado IA (Fal.ai)</Label>
-          <Btn variant="soft" className="w-full" onClick={aiFrame} disabled={aiBusy}>{aiBusy ? <Loader2 className="animate-spin" size={18} /> : <Cloud size={18} />} Estilizar fotograma con IA</Btn>
-          {aiImg && (<div className="space-y-2"><img src={aiImg} className="w-full rounded-2xl" /><Btn variant="ghost" className="w-full" onClick={saveAi}><Download size={17} /> Guardar en galería</Btn></div>)}
+          <Label right={<span className={`text-[11px] font-bold ${st ? 'text-emerald-400' : 'text-zinc-500'}`}>{st ? '● IA lista' : 'Requiere Modo Cloud'}</span>}>Estilo real por IA (img2vid · Fal.ai / Replicate)</Label>
+          <p className="text-[11px] text-zinc-500">Con clave: el fotograma actual se estiliza con FLUX y se anima con Kling/Wan/Luma (elige el modelo en Ajustes). Sin clave: shader local con bordes, grano fílmico y halación.</p>
+          <Btn variant="hot" className="w-full min-h-[52px]" onClick={() => aiAnimate()} disabled={aiBusy || !st}>{aiBusy ? <Loader2 className="animate-spin" size={18} /> : <Cloud size={18} />} Animar con IA (img → vídeo)</Btn>
+          <Btn variant="soft" className="w-full" onClick={aiFrame} disabled={aiBusy || !st}><Sparkles size={17} /> Solo estilizar fotograma</Btn>
+          {aiImg && (<div className="space-y-2"><img src={aiImg} crossOrigin="anonymous" className="w-full rounded-2xl" /><Btn variant="ghost" className="w-full" onClick={saveAi}><Download size={17} /> Guardar en galería interna</Btn></div>)}
+          <PhaseMonitor phases={phases} onRetry={(id) => (id === 'ai' ? aiAnimate() : render())} onAlt={(id) => (id === 'ai' ? aiFrame() : render())} busy={aiBusy || prog !== null} />
         </Card>
       </div>
     </div>
   );
 }
-function settingsCloud() { const s = getSettings(); return s.mode === 'cloud' && !!s.falKey; }
+function settingsCloud() { return hasAIVideo(); }

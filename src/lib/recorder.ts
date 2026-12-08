@@ -1,30 +1,61 @@
-import { canRecord, recordError, canShareFiles } from './caps';
+import { canRecord, recordError, canShareFiles, newAudioContext } from './caps';
+import { ApiError, logAdd } from './log';
+const MIMES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+/** MIME types realmente soportados por este WebView, en orden de preferencia (mp4 → vp9 → vp8). */
+export function supportedMimes(safe = false): string[] {
+  if (!canRecord()) return [];
+  const list = safe ? ['video/webm;codecs=vp8,opus', 'video/webm'] : MIMES;
+  return list.filter((m) => { try { return MediaRecorder.isTypeSupported(m); } catch { return false; } });
+}
 export function pickMime(): { mime: string; ext: string } {
-  if (!canRecord()) return { mime: '', ext: 'webm' };
-  const c = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
-  for (const m of c) { let ok = false; try { ok = MediaRecorder.isTypeSupported(m); } catch { /* */ } if (ok) return { mime: m, ext: m.includes('mp4') ? 'mp4' : 'webm' }; }
-  return { mime: '', ext: 'webm' };
+  const m = supportedMimes()[0] ?? '';
+  return { mime: m, ext: m.includes('mp4') ? 'mp4' : 'webm' };
 }
 
-export interface Rec { stop: () => Promise<Blob>; mime: string }
+export interface Rec { stop: () => Promise<Blob>; mime: string; audio: 'mix' | 'silent' }
+/** Datos técnicos de la última grabación (para el panel de revisión y el registro). */
+export const lastRecording = { mime: '', audio: 'silent' as 'mix' | 'silent', bitrate: 0, w: 0, h: 0 };
 
-/** Graba un canvas (y opcionalmente pistas de audio) en tiempo real con MediaRecorder. */
-export function startRecording(canvas: HTMLCanvasElement, fps = 30, audio?: MediaStream | null, vbps = 6_000_000): Rec {
+/** Pista de audio silenciosa: garantiza que el archivo siempre tenga canal de audio (reproductores y editores no lo marcan como corrupto). */
+function silentAudio(): { track: MediaStreamTrack | null; close: () => void } {
+  try {
+    const ac = newAudioContext(); const d = ac.createMediaStreamDestination(); const o = ac.createOscillator(); const g = ac.createGain(); g.gain.value = 0; o.connect(g); g.connect(d); o.start();
+    return { track: d.stream.getAudioTracks()[0] ?? null, close: () => { try { o.stop(); ac.close(); } catch { /* */ } } };
+  } catch { return { track: null, close: () => {} }; }
+}
+
+/** Graba un canvas + audio mezclado (AudioContext.createMediaStreamDestination) con MediaRecorder; prueba cada MIME hasta que el WebView lo acepta. */
+export function startRecording(canvas: HTMLCanvasElement, fps = 30, audio?: MediaStream | null, vbps = 6_000_000, safe = false): Rec {
   if (!canRecord()) throw new Error(recordError());
-  const { mime } = pickMime();
   const stream = (canvas as any).captureStream(fps) as MediaStream;
-  audio?.getAudioTracks().forEach((t) => stream.addTrack(t));
-  const rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), videoBitsPerSecond: vbps });
-  const chunks: Blob[] = [];
+  if (!stream.getVideoTracks().length) throw new ApiError('record', 'captureStream no produjo pista de vídeo (¿WebGL/Canvas sin contenido?)');
+  let kind: 'mix' | 'silent' = 'silent'; let closeSilent = () => {};
+  const at = audio?.getAudioTracks() ?? [];
+  if (at.length) { at.forEach((t) => stream.addTrack(t)); kind = 'mix'; }
+  else { const sa = silentAudio(); if (sa.track) stream.addTrack(sa.track); closeSilent = sa.close; }
+  const bps = safe ? Math.min(vbps, 3_000_000) : vbps; const cands = supportedMimes(safe); let rec: MediaRecorder | null = null; let mime = ''; let lastErr: unknown;
+  for (const m of [...cands, '']) {
+    try { rec = new MediaRecorder(stream, { ...(m ? { mimeType: m } : {}), videoBitsPerSecond: bps, ...(kind === 'mix' ? { audioBitsPerSecond: 128_000 } : {}) }); mime = m; break; }
+    catch (e) { lastErr = e; logAdd('warn', 'render', `MIME rechazado por el WebView: ${m || '(por defecto)'} — ${(e as any)?.message ?? e}`); }
+  }
+  if (!rec) throw new ApiError('codec', `MediaRecorder no aceptó ningún formato: ${(lastErr as any)?.message ?? lastErr}`);
+  const chunks: Blob[] = []; let recErr: any = null;
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  rec.onerror = (e: any) => { recErr = e?.error ?? e; logAdd('error', 'render', 'MediaRecorder error: ' + (recErr?.message ?? recErr)); };
   rec.start(250);
+  Object.assign(lastRecording, { mime: mime || 'video/webm', audio: kind, bitrate: bps, w: canvas.width, h: canvas.height });
+  logAdd('info', 'render', `Grabando ${mime || 'video/webm (por defecto)'} · ${canvas.width}×${canvas.height} · ${(bps / 1e6).toFixed(1)} Mbps · audio ${kind === 'mix' ? 'mezclado (voz+música)' : 'silencioso (sin pista)'}`, 'Local');
   return {
-    mime: mime || 'video/webm',
-    stop: () =>
-      new Promise((res) => {
-        rec.onstop = () => res(new Blob(chunks, { type: (mime || 'video/webm').split(';')[0] }));
-        if (rec.state !== 'inactive') rec.stop();
-      }),
+    mime: mime || 'video/webm', audio: kind,
+    stop: () => new Promise((res, rej) => {
+      rec!.onstop = () => {
+        closeSilent(); const type = (mime || 'video/webm').split(';')[0]; const b = new Blob(chunks, { type });
+        if (!b.size) return rej(new ApiError('record', 'La grabación salió vacía' + (recErr ? ': ' + (recErr.message ?? recErr) : '')));
+        res(b);
+      };
+      try { if (rec!.state === 'recording') rec!.requestData(); } catch { /* */ }
+      if (rec!.state !== 'inactive') rec!.stop(); else rec!.onstop?.(new Event('stop'));
+    }),
   };
 }
 
@@ -75,7 +106,7 @@ export async function mediaDuration(blob: Blob): Promise<number> {
 }
 
 export function download(blob: Blob, name: string) {
-  if (Capacitor.isNativePlatform()) { void nativeShare(blob, name); return; }
+  if (isNative()) { void nativeShare(blob, name); return; }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
@@ -91,15 +122,5 @@ export async function shareOrDownload(blob: Blob, name: string): Promise<'shared
   return 'downloaded';
 }
 
-// ---- Integración nativa (Capacitor/Android): los WebView no descargan blobs ni comparten archivos con <a download> ----
-import { Capacitor } from '@capacitor/core';
-async function nativeShare(blob: Blob, name: string): Promise<boolean> {
-  if (!Capacitor.isNativePlatform()) return false;
-  try {
-    const [{ Filesystem, Directory }, { Share }] = await Promise.all([import('@capacitor/filesystem'), import('@capacitor/share')]);
-    const data: string = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
-    const f = await Filesystem.writeFile({ path: name, data, directory: Directory.Cache });
-    await Share.share({ title: name, url: f.uri, dialogTitle: 'Guardar o compartir' });
-    return true;
-  } catch (e: any) { if (/cancel/i.test(String(e?.message))) return true; return false; }
-}
+import { shareNative, isNative } from './native';
+const nativeShare = shareNative;

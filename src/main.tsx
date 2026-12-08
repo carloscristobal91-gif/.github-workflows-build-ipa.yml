@@ -16,6 +16,8 @@ createRoot(document.getElementById('root')!).render(
   </React.StrictMode>
 );
 
-if ('serviceWorker' in navigator && import.meta.env.PROD && !(window as any).Capacitor?.isNativePlatform?.()) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
-}
+// Sin Service Worker: el WebView nunca debe cachear bundles viejos. Limpia restos de versiones anteriores.
+try {
+  navigator.serviceWorker?.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {});
+  (window as any).caches?.keys().then((ks: string[]) => ks.forEach((k) => (window as any).caches.delete(k))).catch(() => {});
+} catch { /* WebView sin soporte */ }

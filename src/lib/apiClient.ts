@@ -1,11 +1,14 @@
 // Cliente BYOK: todas las llamadas salen directamente del navegador (fetch) con las claves del usuario.
 import { getSettings } from './settings';
+import { falRun, falOutUrl } from './providers';
+import { ApiError, httpKind } from './log';
 
 async function j(res: Response) {
   if (!res.ok) {
     let t = '';
     try { t = await res.text(); } catch { /* ignore */ }
-    throw new Error(`HTTP ${res.status}: ${t.slice(0, 240)}`);
+    const prov = /googleapis/.test(res.url) ? 'Gemini' : /openai/.test(res.url) ? 'OpenAI' : /elevenlabs/.test(res.url) ? 'ElevenLabs' : 'API';
+    throw new ApiError(httpKind(res.status), `${prov} HTTP ${res.status}: ${t.slice(0, 240)}`, res.status, prov);
   }
   return res.json();
 }
@@ -94,7 +97,7 @@ export async function openaiTTS(text: string, voice = 'alloy', speed = 1): Promi
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.openaiKey}` },
     body: JSON.stringify({ model: 'gpt-4o-mini-tts', input: text, voice, speed, response_format: 'mp3' }),
   });
-  if (!res.ok) throw new Error(`OpenAI TTS ${res.status}`);
+  if (!res.ok) throw new ApiError(httpKind(res.status), `OpenAI TTS HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)}`, res.status, 'OpenAI TTS');
   return res.blob();
 }
 export async function elevenTTS(text: string, voiceId?: string): Promise<Blob> {
@@ -104,22 +107,13 @@ export async function elevenTTS(text: string, voiceId?: string): Promise<Blob> {
     headers: { 'Content-Type': 'application/json', 'xi-api-key': s.elevenKey },
     body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2' }),
   });
-  if (!res.ok) throw new Error(`ElevenLabs ${res.status}`);
+  if (!res.ok) throw new ApiError(httpKind(res.status), `ElevenLabs HTTP ${res.status}: ${(await res.text().catch(() => '')).slice(0, 200)}`, res.status, 'ElevenLabs');
   return res.blob();
 }
 
-/** Fal.ai (REST síncrono): estiliza un fotograma con IA de alta calidad. */
-export async function falStylizeFrame(frame: Blob, prompt: string, strength: number): Promise<string> {
-  const s = getSettings();
+/** Fal.ai (cola + polling): estiliza un fotograma con FLUX img2img. */
+export async function falStylizeFrame(frame: Blob, prompt: string, strength: number, onStatus?: (s: string) => void): Promise<string> {
   const dataUri = `data:${frame.type};base64,${await b64(frame)}`;
-  const d = await j(
-    await fetch('https://fal.run/fal-ai/flux/dev/image-to-image', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Key ${s.falKey}` },
-      body: JSON.stringify({ image_url: dataUri, prompt, strength: Math.min(0.95, Math.max(0.2, strength)), num_inference_steps: 28 }),
-    })
-  );
-  const url = d.images?.[0]?.url;
-  if (!url) throw new Error('Fal.ai no devolvió imagen');
-  return url;
+  const d = await falRun('fal-ai/flux/dev/image-to-image', { image_url: dataUri, prompt, strength: Math.min(0.95, Math.max(0.2, strength)), num_inference_steps: 28 }, onStatus);
+  const url = falOutUrl(d); if (!url) throw new Error('Fal.ai no devolvió imagen'); return url;
 }

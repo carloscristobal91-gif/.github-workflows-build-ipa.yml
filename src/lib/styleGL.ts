@@ -22,7 +22,7 @@ export const STYLE_PROMPTS = [
 const VS = `attribute vec2 p; varying vec2 uv; void main(){ uv=p*0.5+0.5; uv.y=1.0-uv.y; gl_Position=vec4(p,0.,1.); }`;
 const FS = `precision highp float;
 varying vec2 uv; uniform sampler2D tex; uniform vec2 res; uniform float time; uniform int style; uniform float amount;
-uniform vec3 pal[6]; uniform int palN; uniform float cContrast; uniform float cEdge; uniform float cSat;
+uniform vec3 pal[6]; uniform int palN; uniform float cContrast; uniform float cEdge; uniform float cSat; uniform float film;
 float lum(vec3 c){ return dot(c, vec3(.299,.587,.114)); }
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
 float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
@@ -78,6 +78,10 @@ void main(){
     float best=1e9; vec3 pc=c; for(int i=0;i<6;i++){ if(i>=palN) break; float d = distance(c,pal[i]); if(d<best){best=d;pc=pal[i];} }
     c = mix(c, pc, .85); float e = edge(uv,1.3); c = mix(c, c*.15, smoothstep(.2,.6,e)*cEdge); o = c;
   }
+  // Acabado fílmico: halación (resplandor cálido en luces altas), grano animado y viñeteo
+  vec3 hb = blur(uv,7.); float hl = smoothstep(.55,1.,lum(hb)); o += vec3(1.,.5,.3)*hl*.28*film;
+  o += (hash(uv*res+fract(time)*61.)-.5)*.09*film;
+  vec2 q = uv-.5; o *= 1.-dot(q,q)*1.15*film;
   gl_FragColor = vec4(mix(src, clamp(o,0.,1.), amount), 1.);
 }`;
 
@@ -96,7 +100,7 @@ export class StyleGL {
     const loc = gl.getAttribLocation(this.prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     this.tex = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, this.tex);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-    for (const n of ['tex', 'res', 'time', 'style', 'amount', 'pal', 'palN', 'cContrast', 'cEdge', 'cSat']) this.u[n] = gl.getUniformLocation(this.prog, n);
+    for (const n of ['tex', 'res', 'time', 'style', 'amount', 'pal', 'palN', 'cContrast', 'cEdge', 'cSat', 'film']) this.u[n] = gl.getUniformLocation(this.prog, n);
   }
   draw(src: TexImageSource, srcW: number, srcH: number, style: number, amount: number, time: number, custom?: StyleParams) {
     const { gl, u } = this;
@@ -109,6 +113,7 @@ export class StyleGL {
     P.slice(0, 6).forEach((c, i) => { pal[i * 3] = c[0] / 255; pal[i * 3 + 1] = c[1] / 255; pal[i * 3 + 2] = c[2] / 255; });
     gl.uniform3fv(u.pal, pal); gl.uniform1i(u.palN, Math.min(6, P.length));
     gl.uniform1f(u.cContrast, custom?.contrast ?? 1.2); gl.uniform1f(u.cEdge, custom?.edge ?? 0.5); gl.uniform1f(u.cSat, custom?.saturation ?? 1.2);
+    gl.uniform1f(u.film, 0.85);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 }

@@ -394,11 +394,11 @@ function corp(c: C, w: number, h: number, t: number, d: number, P: Palette, v: n
 }
 
 // ---------------------------- API ----------------------------
-export function drawBlock(c: C, w: number, h: number, t: number, blk: Block, text: string, sub: string) {
+export function drawBlock(c: C, w: number, h: number, t: number, blk: Block, text: string, sub: string, noBg = false) {
   const P = PALETTES[blk.pal], cat = catOf(blk.cat), d = blk.dur;
   const s = text || cat.sample[0], b = sub || (text ? '' : cat.sample[1]);
   c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.shadowBlur = 0; c.lineCap = 'butt';
-  if (blk.cat !== 'trans') bg(c, w, h, t, P, blk.cat === 'bg' ? blk.variant : (blk.variant + (blk.pal % 3)) % 5 === 4 ? 0 : (blk.variant + blk.pal) % 4);
+  if (blk.cat !== 'trans' && !noBg) bg(c, w, h, t, P, blk.cat === 'bg' ? blk.variant : (blk.variant + (blk.pal % 3)) % 5 === 4 ? 0 : (blk.variant + blk.pal) % 4);
   switch (blk.cat) {
     case 'intro': intro(c, w, h, t, d, P, blk.variant, s, b); break;
     case 'text': textAnim(c, w, h, t, d, P, blk.variant, s, b); break;
@@ -415,13 +415,15 @@ export function drawBlock(c: C, w: number, h: number, t: number, blk: Block, tex
 
 export function totalDuration(scenes: Scene[]) { return scenes.reduce((a, s) => a + (blockById(s.blockId)?.dur ?? 3), 0); }
 /** Dibuja la línea de tiempo completa en el instante t (con fundido breve entre escenas). */
-export function drawTimeline(c: C, w: number, h: number, t: number, scenes: Scene[]) {
-  let acc = 0;
+/** `backdrop` pinta metraje real bajo el bloque (devuelve true si pintó algo; entonces el bloque se dibuja sin su fondo abstracto). */
+export function drawTimeline(c: C, w: number, h: number, t: number, scenes: Scene[], backdrop?: (i: number, lt: number, d: number) => boolean) {
+  let acc = 0, idx = -1;
   for (const s of scenes) {
-    const b = blockById(s.blockId); if (!b) continue;
+    idx++; const b = blockById(s.blockId); if (!b) continue;
     if (t < acc + b.dur || s === scenes[scenes.length - 1]) {
       const lt = Math.min(t - acc, b.dur);
-      drawBlock(c, w, h, lt, b, s.text, s.sub);
+      const painted = backdrop ? backdrop(idx, lt, b.dur) : false;
+      drawBlock(c, w, h, lt, b, s.text, s.sub, painted);
       const f = Math.min(lt, b.dur - lt, 0.25) / 0.25;
       if (f < 1 && b.cat !== 'trans') { c.save(); c.globalAlpha = 1 - clamp(f); c.fillStyle = '#000'; c.fillRect(0, 0, w, h); c.restore(); }
       return;

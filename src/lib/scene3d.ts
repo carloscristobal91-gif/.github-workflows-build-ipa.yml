@@ -72,12 +72,20 @@ function skyTexture(kind: SceneSpec['sky']) {
   const t = new THREE.CanvasTexture(c); t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
+/** Mapa de rugosidad procedural (micro-variación de superficie) para materiales PBR más creíbles. */
+function microRoughness(base: number) {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d')!; const d = x.createImageData(256, 256);
+  for (let i = 0; i < d.data.length; i += 4) { const n = 0.5 + (Math.sin(i * 0.013) * Math.cos(i * 0.0071) * 0.25) + (Math.random() - 0.5) * 0.25; const v = Math.max(0, Math.min(255, (base * 0.75 + n * base * 0.5) * 255)); d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255; }
+  x.putImageData(d, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2); return t;
+}
+const ENV_I: Record<SceneSpec['sky'], number> = { studio: 1.0, sunset: 0.9, night: 0.55, day: 1.15, neon: 0.7 };
+
 export interface Quality { shadows: boolean; fps: 30 | 60; pixelRatio: number; light: number; exposure: number }
 
 export class Studio3D {
   renderer: THREE.WebGLRenderer; scene = new THREE.Scene(); camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100); controls: OrbitControls;
   spec: SceneSpec | null = null; meshes: { m: THREE.Mesh; o: ObjSpec; i: number }[] = []; lights: THREE.Light[] = []; floorMesh?: THREE.Mesh;
-  q: Quality = { shadows: true, fps: 30, pixelRatio: 1, light: 1, exposure: 1 }; raf = 0; t0 = performance.now(); last = 0; userTouched = false; camT = 0; recording = false; pmrem: THREE.PMREMGenerator; w = 720; h = 1280;
+  q: Quality = { shadows: true, fps: 30, pixelRatio: 1, light: 1, exposure: 1 }; raf = 0; t0 = performance.now(); last = 0; userTouched = false; camT = 0; recording = false; camTarget = new THREE.Vector3(4, 2.4, 5); camInit = false; pmrem: THREE.PMREMGenerator; w = 720; h = 1280;
   constructor(public canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -96,17 +104,24 @@ export class Studio3D {
   }
   build(spec: SceneSpec) {
     this.spec = spec;
-    this.scene.children.slice().forEach((c) => { this.scene.remove(c); (c as any).geometry?.dispose?.(); });
+    this.scene.children.slice().forEach((c) => { this.scene.remove(c); (c as any).geometry?.dispose?.(); const mt = (c as any).material; if (mt) { [mt].flat().forEach((m: any) => { m.roughnessMap?.dispose?.(); m.dispose?.(); }); } });
     this.meshes = []; this.lights = [];
-    const sky = skyTexture(spec.sky); this.scene.background = sky; this.scene.environment = this.pmrem.fromEquirectangular(sky).texture;
-    if (spec.sky === 'studio') this.scene.environment = this.pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const sky = skyTexture(spec.sky); this.scene.background = sky; this.scene.backgroundBlurriness = 0.15;
+    // Entorno HDRI procedural (PMREM + RoomEnvironment) para reflejos físicos en todos los cielos
+    const room = new RoomEnvironment(); this.scene.environment = this.pmrem.fromScene(room, 0.04).texture; this.scene.environmentIntensity = ENV_I[spec.sky];
     this.scene.fog = spec.fog ? new THREE.FogExp2(new THREE.Color(SKY[spec.sky][1]), 0.07) : null;
-    const key = new THREE.DirectionalLight('#ffffff', 2.4); key.position.set(4, 7, 3); key.userData = { base: 2.4, shadow: true }; key.shadow.camera.left = -6; key.shadow.camera.right = 6; key.shadow.camera.top = 6; key.shadow.camera.bottom = -6; key.shadow.bias = -0.0004;
-    const rim = new THREE.PointLight(spec.sky === 'neon' ? '#ff2bd6' : '#7aa7ff', 30, 20); rim.position.set(-4, 2.5, -3); rim.userData = { base: 30 };
-    const fill = new THREE.AmbientLight('#ffffff', 0.25); fill.userData = { base: 0.25 };
-    this.lights = [key, rim, fill]; this.scene.add(key, rim, fill);
+    // Iluminación de 3 puntos: principal con sombras suaves, relleno frío y contraluz
+    const warm = spec.sky === 'sunset' ? '#ffd2a0' : spec.sky === 'night' ? '#9db7ff' : '#ffffff';
+    const key = new THREE.DirectionalLight(warm, 2.6); key.position.set(4, 7, 3); key.userData = { base: 2.6, shadow: true };
+    Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 0.5, far: 24 }); key.shadow.bias = -0.0003; key.shadow.normalBias = 0.03; key.shadow.radius = 5; key.shadow.blurSamples = 16;
+    const fill = new THREE.DirectionalLight('#9fb6ff', 0.7); fill.position.set(-5, 2.5, 4); fill.userData = { base: 0.7 };
+    const rimC = spec.sky === 'neon' ? '#ff2bd6' : spec.sky === 'sunset' ? '#ff8c5a' : '#7aa7ff';
+    const rim = new THREE.SpotLight(rimC, 90, 24, Math.PI / 4, 0.6, 1.4); rim.position.set(-3.5, 4.5, -5); rim.target.position.set(0, 0.6, 0); rim.userData = { base: 90 };
+    const amb = new THREE.HemisphereLight('#bcd0ff', '#1a1a22', 0.18); amb.userData = { base: 0.18 };
+    this.lights = [key, fill, rim, amb]; this.scene.add(key, fill, rim, rim.target, amb);
     if (spec.floor) {
-      this.floorMesh = new THREE.Mesh(new THREE.CircleGeometry(12, 64), new THREE.MeshStandardMaterial({ color: spec.sky === 'day' ? '#9ca3af' : '#15151d', roughness: 0.55, metalness: 0.2 }));
+      const rmap = microRoughness(0.5);
+      this.floorMesh = new THREE.Mesh(new THREE.CircleGeometry(14, 96), new THREE.MeshPhysicalMaterial({ color: spec.sky === 'day' ? '#9ca3af' : '#1b1b24', roughness: 0.42, roughnessMap: rmap, metalness: 0.15, clearcoat: 0.5, clearcoatRoughness: 0.25, envMapIntensity: 0.8 }));
       this.floorMesh.rotation.x = -Math.PI / 2; this.scene.add(this.floorMesh);
     } else this.floorMesh = undefined;
     const geos: Record<Shape, () => THREE.BufferGeometry> = {
@@ -114,10 +129,15 @@ export class Studio3D {
       cylinder: () => new THREE.CylinderGeometry(0.6, 0.6, 1.5, 40), knot: () => new THREE.TorusKnotGeometry(0.65, 0.22, 160, 24), gem: () => new THREE.IcosahedronGeometry(0.9, 0), pyramid: () => new THREE.ConeGeometry(0.9, 1.4, 4),
     };
     spec.objects.forEach((o, i) => {
-      const mat = new THREE.MeshPhysicalMaterial({ color: o.color, metalness: o.metalness, roughness: o.roughness, emissive: o.color, emissiveIntensity: o.emissive * 1.2, transmission: o.transmission, thickness: 0.8, ior: 1.45, flatShading: o.shape === 'gem' });
+      const glassy = o.transmission > 0.2;
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: o.color, metalness: o.metalness, roughness: o.roughness, roughnessMap: glassy ? null : microRoughness(Math.max(0.15, o.roughness)), emissive: o.color, emissiveIntensity: o.emissive * 1.2,
+        transmission: o.transmission, thickness: 0.9, ior: 1.5, attenuationColor: new THREE.Color(o.color), attenuationDistance: 2.5, flatShading: o.shape === 'gem',
+        clearcoat: o.metalness < 0.6 && !glassy ? 0.6 : 0, clearcoatRoughness: 0.12, specularIntensity: 1, envMapIntensity: 1.2, sheen: o.roughness > 0.7 ? 0.5 : 0, sheenRoughness: 0.6,
+      });
       const m = new THREE.Mesh(geos[o.shape](), mat); m.scale.setScalar(o.scale); m.position.set(...o.pos); m.castShadow = true; this.scene.add(m); this.meshes.push({ m, o, i });
     });
-    this.userTouched = false; this.camT = 0; this.apply();
+    this.userTouched = false; this.camT = 0; this.camInit = false; this.apply();
   }
   private update(t: number) {
     this.meshes.forEach(({ m, o, i }) => {
@@ -128,11 +148,14 @@ export class Studio3D {
       else if (o.anim === 'orbit') { const r = Math.hypot(base[0], base[2]) || 1.8; const a = t * 0.7 + ph; m.position.set(Math.cos(a) * r, base[1], Math.sin(a) * r); m.rotation.y = -a; }
     });
     if (this.spec && !this.userTouched) {
-      const c = this.spec.camera, R = 5.6;
-      if (c === 'orbit') this.camera.position.set(Math.cos(t * 0.35) * R, 2.2, Math.sin(t * 0.35) * R);
-      else if (c === 'dolly') { const k = 0.5 + 0.5 * Math.sin(t * 0.4); this.camera.position.set(0.6, 1.8, 8.5 - k * 5.2); }
-      else if (c === 'crane') { const k = 0.5 + 0.5 * Math.sin(t * 0.35); this.camera.position.set(Math.cos(t * 0.2) * 5, 0.8 + k * 6, Math.sin(t * 0.2) * 5); }
-      else this.camera.position.set(4, 2.4, 5);
+      const c = this.spec.camera, R = 5.6; const tg = this.camTarget; const e = (x: number) => x * x * (3 - 2 * x);
+      if (c === 'orbit') tg.set(Math.cos(t * 0.22) * R, 2 + Math.sin(t * 0.17) * 0.5, Math.sin(t * 0.22) * R);
+      else if (c === 'dolly') { const k = e(0.5 + 0.5 * Math.sin(t * 0.3)); tg.set(0.6, 1.6 + k * 0.4, 8.5 - k * 5.4); }
+      else if (c === 'crane') { const k = e(0.5 + 0.5 * Math.sin(t * 0.25)); tg.set(Math.cos(t * 0.15) * 5, 0.9 + k * 5.5, Math.sin(t * 0.15) * 5); }
+      else tg.set(4, 2.4, 5);
+      // suavizado + microtemblor de cámara en mano (muy sutil)
+      if (!this.camInit) { this.camera.position.copy(tg); this.camInit = true; } else this.camera.position.lerp(tg, 0.06);
+      this.camera.position.x += Math.sin(t * 2.1) * 0.006; this.camera.position.y += Math.sin(t * 1.7 + 1) * 0.005;
       this.camera.lookAt(0, 0.6, 0); this.controls.target.set(0, 0.6, 0);
     }
   }

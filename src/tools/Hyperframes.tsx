@@ -13,6 +13,12 @@ import { runFor, startRecording, pickMime } from '../lib/recorder';
 import { dbGet, dbPut } from '../lib/db';
 import { registerAgent } from '../lib/agents';
 import { dictate as dictateSafe } from '../lib/caps';
+import PhaseMonitor, { type PhaseView } from '../components/PhaseMonitor';
+import { ApiError, explainError, logAdd, logClear } from '../lib/log';
+import { ENG_LABEL, engineChain, fetchClip, pool } from '../lib/footage';
+import { localKeywords } from '../lib/providers';
+import { drawCover, finish, kenBurns, loadVisual, ratioOf, type GradeId, type Visual } from '../lib/compose';
+import { getSettings } from '../lib/settings';
 
 function BlockThumb({ b }: { b: Block }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -36,6 +42,10 @@ export default function Hyperframes({ active }: { active: boolean }) {
   const [planning, setPlanning] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [listening, setListening] = useState(false);
+  const [realBg, setRealBg] = useState(true);
+  const [phases, setPhases] = useState<PhaseView[]>([{ id: 'media', label: 'Obtención de clips (fondos reales)', state: 'idle' }, { id: 'render', label: 'Composición y renderizado final', state: 'idle' }]);
+  const setPh = (id: string, p: Partial<PhaseView>) => setPhases((ps) => ps.map((x) => (x.id === id ? { ...x, ...p } : x)));
+  const clipsRef = useRef<Record<string, { blob: Blob; engine: string; kind: 'video' | 'image' }>>({}); const altMedia = useRef(0); const altRender = useRef(false); const lastIdx = useRef(-1); const fNo = useRef(0);
   const [cv, setCv] = useState<HTMLCanvasElement | null>(null);
   const mode = useRef<Mode>({ t: 'idle' });
   const scenesRef = useRef(scenes); scenesRef.current = scenes;
@@ -84,20 +94,55 @@ export default function Hyperframes({ active }: { active: boolean }) {
   const move = (i: number, d: number) => setScenes((s) => { const n = [...s]; const j = i + d; if (j < 0 || j >= n.length) return n; [n[i], n[j]] = [n[j], n[i]]; return n; });
   const patch = (i: number, p: Partial<Scene>) => setScenes((s) => s.map((x, k) => (k === i ? { ...x, ...p } : x)));
 
-  const exportVideo = async (): Promise<string> => {
-    if (!canRecord()) { app.toast(recordError()); return recordError(); }
-    const sc = scenesRef.current; if (!sc.length) { app.toast('No hay escenas que exportar'); return 'Sin escenas'; }
+  const sceneQuery = (sc: Scene, i: number) => localKeywords(sc.text, sc.sub) !== 'abstract background' ? localKeywords(sc.text, sc.sub) : localKeywords(prompt) || `background ${i}`;
+  const mediaStep = async (sc: Scene[]) => {
+    const chain = engineChain(); const eng = chain[Math.min(altMedia.current, chain.length - 1)]; const ratio = ratioOf(aspect);
+    setPh('media', { state: 'run', err: undefined, engine: ENG_LABEL[eng], detail: 'preparando…' }); logAdd('info', 'hyperframes', `Fondos reales con motor: ${ENG_LABEL[eng]}`, ENG_LABEL[eng]);
+    if (eng === 'local') { clipsRef.current = {}; logAdd('warn', 'hyperframes', 'Sin clave de vídeo/Modo Cloud: se usan los fondos de bloque locales. Añade una clave gratuita de Pexels en Ajustes para fondos reales.'); setPh('media', { state: 'ok', engine: ENG_LABEL.local, detail: 'fondos de bloque' }); return; }
+    const used = new Set<string>(); let done = 0;
+    await pool(sc, 2, async (s, i) => {
+      const key = s.id + ':' + eng; if (clipsRef.current[key]) { done++; return; }
+      const q = sceneQuery(s, i); const c = await fetchClip(eng, { query: q, prompt: `${s.text || prompt}. Cinematic, photorealistic, smooth camera movement, no text`, idea: prompt }, ratio, used, (x) => setPh('media', { detail: `escena ${i + 1}: ${x}` }));
+      const v = await loadVisual(c.blob, c.engine, c.kind === 'image' ? 'image' : undefined); v.dispose(); clipsRef.current[key] = c; done++;
+      setPh('media', { detail: `${done}/${sc.length} clips` }); logAdd('ok', 'hyperframes', `Escena ${i + 1}: ${c.engine} · ${(c.blob.size / 1048576).toFixed(1)} MB`, c.engine);
+    });
+    setPh('media', { state: 'ok', engine: ENG_LABEL[eng], detail: `${done} clips` });
+  };
+  const renderStep = async (sc: Scene[]): Promise<string> => {
     if (!cvRef.current) { app.setTab('hyperframes'); for (let i = 0; i < 30 && !cvRef.current; i++) await new Promise((r) => setTimeout(r, 100)); }
-    const cv = cvRef.current; if (!cv) { app.toast('Abre la pestaña para exportar'); return 'Lienzo no disponible'; }
-    app.play(null); exporting.current = true; cancel.current = { cancelled: false }; setProgress(0); app.setBusy('hyperframes', true);
-    const T = totalDuration(sc); const g = cv.getContext('2d')!; const rec = startRecording(cv, 30, null, 6_000_000);
+    const cv = cvRef.current; if (!cv) throw new Error('Abre la pestaña para exportar');
+    const chain = engineChain(); const eng = chain[Math.min(altMedia.current, chain.length - 1)]; const vis: (Visual | null)[] = []; const grade = getSettings().grade as GradeId;
+    app.play(null); exporting.current = true; cancel.current = { cancelled: false }; setProgress(0); app.setBusy('hyperframes', true); setPh('render', { state: 'run', err: undefined, engine: 'Canvas + MediaRecorder', detail: 'cargando clips…' });
+    const T = totalDuration(sc); const g = cv.getContext('2d')!;
     try {
-      await runFor(T + 0.15, (t) => drawTimeline(g, w, h, Math.min(t, T - 0.001), sc), setProgress, cancel.current);
+      for (const s of sc) { const c = realBg ? clipsRef.current[s.id + ':' + eng] : undefined; vis.push(c ? await loadVisual(c.blob, c.engine, c.kind) : null); }
+      lastIdx.current = -1;
+      const backdrop = (i: number, lt: number, d: number) => {
+        const v = vis[i]; if (!v) return false; fNo.current++;
+        if (i !== lastIdx.current) { lastIdx.current = i; if (v.kind === 'video') { const el = v.el as HTMLVideoElement; try { el.currentTime = 0; } catch { /* */ } el.play().catch(() => {}); } }
+        const kb = kenBurns(i, lt / d); drawCover(g, w, h, v.el, v.w, v.h, kb.zoom, kb.px, kb.py, 1, '', grade); finish(g, w, h, grade, fNo.current);
+        const sh = g.createLinearGradient(0, 0, 0, h); sh.addColorStop(0, 'rgba(0,0,0,.25)'); sh.addColorStop(0.5, 'rgba(0,0,0,.15)'); sh.addColorStop(1, 'rgba(0,0,0,.55)'); g.fillStyle = sh; g.fillRect(0, 0, w, h); return true;
+      };
+      const rec = startRecording(cv, 30, null, 6_000_000, altRender.current); setPh('render', { detail: 'grabando…' });
+      await runFor(T + 0.15, (t) => drawTimeline(g, w, h, Math.min(t, T - 0.001), sc, backdrop), (p) => { setProgress(p); setPh('render', { detail: `${Math.round(p * 100)} %` }); }, cancel.current);
       const blob = await rec.stop();
       const it = await app.addVideo({ blob, name: `Hyperframes ${new Date().toLocaleTimeString()}`, source: 'hyperframes', duration: T });
-      app.toast(`Vídeo guardado (${pickMime().ext.toUpperCase()})`); app.play(it); return `Vídeo exportado: ${it.name} (${T.toFixed(1)} s, ${pickMime().ext})`;
-    } finally { exporting.current = false; setProgress(null); app.setBusy('hyperframes', false); }
+      setPh('render', { state: 'ok', detail: `${(blob.size / 1048576).toFixed(1)} MB` }); logAdd('ok', 'hyperframes', `Render completo ${(blob.size / 1048576).toFixed(2)} MB (${rec.mime})`); app.play(it);
+      return `Vídeo exportado: ${it.name} (${T.toFixed(1)} s) — pantalla de revisión abierta`;
+    } finally { vis.forEach((v) => v?.dispose()); exporting.current = false; setProgress(null); app.setBusy('hyperframes', false); }
   };
+  const fail = (id: string, e: any) => { const ex = explainError(e); setPh(id, { state: 'err', err: ex, altLabel: id === 'media' ? ENG_LABEL[engineChain()[Math.min(altMedia.current + 1, engineChain().length - 1)]] : 'WebM VP8 · 3 Mbps' }); logAdd('error', 'hyperframes', `${ex.title} · ${ex.detail}`); return new Error(`${ex.title}. ${ex.fix}`); };
+  const runExport = async (from: 'media' | 'render'): Promise<string> => {
+    if (!canRecord()) { app.toast(recordError()); return recordError(); }
+    const sc = scenesRef.current; if (!sc.length) { app.toast('No hay escenas que exportar'); return 'Sin escenas'; }
+    let out = '';
+    if (from === 'media') { if (realBg) { try { await mediaStep(sc); } catch (e) { throw fail('media', e); } } else setPh('media', { state: 'skip', detail: 'desactivado', err: undefined }); }
+    try { out = await renderStep(sc); } catch (e) { throw fail('render', e); }
+    return out;
+  };
+  const exportVideo = async (): Promise<string> => { logClear(); altMedia.current = 0; altRender.current = false; clipsRef.current = {}; setPhases((p) => p.map((x) => ({ ...x, state: 'idle', err: undefined, detail: undefined, engine: undefined }))); try { return await runExport('media'); } catch (e: any) { return String(e.message); } };
+  const retry = (id: string) => { runExport(id as 'media' | 'render').catch(() => {}); };
+  const useAlt = (id: string) => { if (id === 'media') altMedia.current++; else altRender.current = true; logAdd('warn', 'hyperframes', 'Modo alternativo activado'); runExport(id as 'media' | 'render').catch(() => {}); };
   const genRef = useRef(generate); genRef.current = generate; const expRef = useRef(exportVideo); expRef.current = exportVideo;
   useEffect(() => { registerAgent('hyperframes', { generate: (a) => genRef.current(a.prompt, a.aspect), export: async () => { await new Promise((r) => setTimeout(r, 400)); return expRef.current(); } }); }, []);
 
@@ -163,7 +208,9 @@ export default function Hyperframes({ active }: { active: boolean }) {
       </div>
 
       <div className="space-y-3 pb-24">
+        <label className="flex items-center gap-3 min-h-[48px] text-sm"><input type="checkbox" checked={realBg} onChange={(e) => setRealBg(e.target.checked)} className="w-5 h-5 accent-violet-500" /> <span><b>Fondos de vídeo real</b> (IA / Pexels / Pixabay) con grading y movimiento de cámara{engineChain()[0] === 'local' ? <i className="text-amber-300"> · sin clave: se usarán fondos locales</i> : ''}</span></label>
         {progress !== null && <Progress value={progress} label="Grabando en el teléfono (tiempo real)…" />}
+        <PhaseMonitor phases={phases} onRetry={retry} onAlt={useAlt} busy={progress !== null} />
         <div className="grid grid-cols-2 gap-3">
           <Btn variant="ghost" onClick={previewAll} disabled={progress !== null}><Play size={18} /> Previsualizar</Btn>
           {progress === null ? <Btn variant="primary" onClick={exportVideo} disabled={!scenes.length}><Download size={18} /> Exportar .{pickMime().ext}</Btn> : <Btn variant="danger" onClick={() => (cancel.current.cancelled = true)}><Square size={17} /> Parar</Btn>}

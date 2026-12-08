@@ -7,6 +7,7 @@ import { Accordion, Btn, Card, Code, Label, Pill, Progress, Slider, Switch } fro
 import { Studio3D as Engine, parseLocal, parseWithLLM, type SceneSpec } from '../lib/scene3d';
 import { hasLLM } from '../lib/settings';
 import { startRecording, runFor } from '../lib/recorder';
+import { explainError, logAdd } from '../lib/log';
 import { ASPECTS, type Aspect } from '../types';
 import { registerAgent } from '../lib/agents';
 import { copyText } from '../lib/caps';
@@ -60,11 +61,11 @@ export default function Studio3D({ active }: { active: boolean }) {
     for (let i = 0; i < 30 && !(cvRef.current && eng.current); i++) await new Promise((r) => setTimeout(r, 100));
     const c = cvRef.current; const e = eng.current; if (!c || !e) { app.toast('Abre la pestaña Estudio 3D'); return 'Visor no disponible'; }
     app.play(null); e.resetCamera(); setProg(0); app.setBusy('studio3d', true);
-    const rec = startRecording(c, fps, null, 8_000_000);
     try {
+      const rec = startRecording(c, fps, null, 8_000_000);
       await runFor(seconds, () => {}, setProg); const blob = await rec.stop();
-      const it = await app.addVideo({ blob, name: `Estudio 3D · ${prompt.slice(0, 28)}`, source: 'studio3d', duration: seconds }); app.play(it); app.toast('Escena grabada y guardada'); return `Grabado ${seconds}s: ${it.name}`;
-    } finally { setProg(null); app.setBusy('studio3d', false); }
+      const it = await app.addVideo({ blob, name: `Estudio 3D · ${prompt.slice(0, 28)}`, source: 'studio3d', duration: seconds }); app.play(it); return `Grabado ${seconds}s: ${it.name} (pantalla de revisión abierta)`;
+    } catch (er: any) { const ex = explainError(er); logAdd('error', 'studio3d', ex.title + ' · ' + ex.detail); app.toast(ex.title); return ex.title + '. ' + ex.fix; } finally { setProg(null); app.setBusy('studio3d', false); }
   };
   const gRef = useRef(generate); gRef.current = generate; const rRef = useRef(record); rRef.current = record;
   useEffect(() => { registerAgent('studio3d', { generate: (a) => gRef.current(a.prompt), record: async (a) => { await new Promise((r) => setTimeout(r, 900)); return rRef.current(+a?.seconds || 8); } }); }, []);

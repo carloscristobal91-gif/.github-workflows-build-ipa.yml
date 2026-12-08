@@ -1,19 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Play, Scissors, Download, Share2, Trash2, Film, Music, Image as Img, FileText, HardDriveDownload } from 'lucide-react';
+import { Play, Scissors, Download, Trash2, Film, Music, Image as Img, FileText, HardDriveDownload } from 'lucide-react';
 import { BottomSheet, fmtTime } from './ui';
 import { useApp } from '../store';
-import { download, shareOrDownload } from '../lib/recorder';
-import { ext, type VideoItem } from '../types';
+import { ext } from '../types';
 
 const ICON = { video: Film, audio: Music, image: Img, text: FileText } as const;
 export default function GallerySheet() {
-  const { galleryOpen, setGalleryOpen, videos, play, sendToFFmpeg, removeVideo, picker, closePicker, toast } = useApp();
+  const { galleryOpen, setGalleryOpen, videos, play, sendToFFmpeg, removeVideo, picker, closePicker, openReview } = useApp();
   const [usage, setUsage] = useState('');
   useEffect(() => { if (galleryOpen) navigator.storage?.estimate?.().then((e) => setUsage(`${((e.usage ?? 0) / 1e6).toFixed(0)} MB usados`)).catch(() => {}); }, [galleryOpen, videos.length]);
   const list = picker?.kinds ? videos.filter((v) => picker.kinds!.includes(v.kind)) : videos;
   const close = () => (picker ? closePicker(null) : setGalleryOpen(false));
-  const fname = (v: VideoItem) => `${v.name.replace(/[^\w\-]+/g, '_')}.${ext(v.mime)}`;
-  return (
+    return (
     <BottomSheet open={galleryOpen} onClose={close} title={picker ? 'Elige un clip' : 'Galería interna'} tall>
       <p className="text-xs text-zinc-500 mb-3 flex items-center gap-1"><HardDriveDownload size={13} /> Guardado en IndexedDB de tu teléfono · {usage}</p>
       {!list.length && <div className="text-center text-zinc-500 py-16 text-sm">Aún no hay clips.<br />Crea uno en cualquiera de las 5 herramientas.</div>}
@@ -32,8 +30,7 @@ export default function GallerySheet() {
               {!picker && (
                 <div className="grid grid-cols-4 gap-1 p-1.5">
                   {v.kind === 'video' && <button onClick={() => sendToFFmpeg(v)} className="h-11 rounded-xl bg-brand/20 text-brand-soft grid place-items-center" aria-label="Enviar a FFmpeg"><Scissors size={17} /></button>}
-                  <button onClick={() => download(v.blob, fname(v))} className="h-11 rounded-xl bg-ink-700 grid place-items-center" aria-label="Descargar"><Download size={17} /></button>
-                  <button onClick={async () => toast((await shareOrDownload(v.blob, fname(v))) === 'shared' ? 'Compartido' : 'Descargado')} className="h-11 rounded-xl bg-ink-700 grid place-items-center" aria-label="Compartir"><Share2 size={17} /></button>
+                  <button onClick={() => openReview(v)} className="h-11 col-span-2 rounded-xl bg-ink-700 grid place-items-center" aria-label="Revisar y guardar en la galería"><Download size={17} /></button>
                   <button onClick={() => removeVideo(v.id)} className="h-11 rounded-xl bg-red-950/60 text-red-400 grid place-items-center" aria-label="Borrar"><Trash2 size={17} /></button>
                 </div>
               )}

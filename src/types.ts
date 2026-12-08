@@ -17,6 +17,11 @@ export interface VideoItem {
   createdAt: number;
   thumb?: string;
   cmd?: string;
+  /** MIME completo de la grabación (códecs) y tipo de pista de audio */
+  codec?: string;
+  audio?: 'mix' | 'silent' | 'source';
+  width?: number;
+  height?: number;
 }
 
 export interface StyleParams {

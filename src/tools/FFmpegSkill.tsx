@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Upload, Library, Scissors, MessageSquareText, VolumeX, ListTree, Terminal, Loader2, Play, Repeat, Cpu, Search } from 'lucide-react';
+import { explainError, logAdd } from '../lib/log';
 import { useApp } from '../store';
 import { Accordion, BottomSheet, Btn, Card, Code, Label, Pill, Progress, Slider, fmtTime } from '../components/ui';
 import { CAT_LIST, TOOLS, toolById, type Field, type ToolDef, type Cat } from '../lib/tools41';
@@ -58,7 +59,7 @@ export default function FFmpegSkill({ active }: { active: boolean }) {
       const it = await app.addVideo({ blob: r.blob, name: `${t.name} · ${input.name}`.slice(0, 60), source: 'ffmpeg', kind: r.kind, cmd: r.cmd, silent: true });
       setLast({ r, item: it, tool: t.name }); app.play(it); setTool(null); app.toast(`✅ ${t.name} (${r.engine})`);
       return `${t.name} aplicado con ${r.engine}: ${it.name}`;
-    } catch (e: any) { app.toast('❌ ' + String(e.message).split('\n')[0].slice(0, 110)); setLog((x) => [...x, String(e.message)]); throw e; }
+    } catch (e: any) { const ex = explainError(e); app.toast('❌ ' + ex.title); setLog((x) => [...x, `❌ ${ex.title}\n${ex.fix}\n${String(e.message)}`]); logAdd('error', 'ffmpeg', `${ex.title} · ${ex.detail}`, 'ffmpeg.wasm'); throw e; }
     finally { setProg(null); app.setBusy('ffmpeg', false); }
   };
   const runRef = useRef(run); runRef.current = run;

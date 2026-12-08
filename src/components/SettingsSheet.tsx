@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Eye, EyeOff, KeyRound, Cloud, HardDrive, Trash2, ShieldCheck } from 'lucide-react';
-import { BottomSheet, Btn, Card, Label } from './ui';
+import { BottomSheet, Btn, Card, Label, Pill } from './ui';
+import { FAL_VIDEO_PRESETS, REP_VIDEO_PRESETS } from '../lib/providers';
+import { GRADES } from '../lib/compose';
 import { useApp } from '../store';
 import { setSettings, useSettings } from '../lib/settings';
 import { llmJSON } from '../lib/apiClient';
 
-function KeyField({ label, k, hint, placeholder }: { label: string; k: 'geminiKey' | 'openaiKey' | 'falKey' | 'elevenKey'; hint: string; placeholder: string }) {
+function KeyField({ label, k, hint, placeholder }: { label: string; k: 'geminiKey' | 'openaiKey' | 'falKey' | 'elevenKey' | 'replicateKey' | 'pexelsKey' | 'pixabayKey'; hint: string; placeholder: string }) {
   const s = useSettings(); const [show, setShow] = useState(false);
   return (
     <div>
@@ -37,7 +39,22 @@ export default function SettingsSheet() {
         </Card>
         <KeyField label="Google Gemini" k="geminiKey" placeholder="AIza…" hint="Guion, escenas 3D, composición, asistente y transcripción (Gemini 2.x)." />
         <KeyField label="OpenAI" k="openaiKey" placeholder="sk-…" hint="LLM (gpt-4o-mini), Whisper (subtítulos) y TTS." />
-        <KeyField label="Fal.ai" k="falKey" placeholder="fal key id:secret" hint="Animate: estilizado IA de alta calidad (fotograma clave, FLUX img2img)." />
+        <div className="text-[11px] font-bold tracking-wider text-zinc-400 uppercase pt-1">Vídeo real gratuito (Nivel 2)</div>
+        <KeyField label="Pexels (gratis)" k="pexelsKey" placeholder="clave de pexels.com/api" hint="Clips de vídeo HD reales (9:16 / 16:9) y fotos para cada escena de Open Montage e Hyperframes." />
+        <KeyField label="Pixabay (gratis)" k="pixabayKey" placeholder="clave de pixabay.com/api/docs" hint="Alternativa/respaldo a Pexels: vídeos y fotos libres." />
+        <div className="text-[11px] font-bold tracking-wider text-zinc-400 uppercase pt-1">Generación IA fotorrealista (Nivel 1)</div>
+        <KeyField label="Fal.ai" k="falKey" placeholder="fal key id:secret" hint="Text-to-video / image-to-video (Kling, Wan 2.1, Luma) y Flux; cola con progreso en vivo." />
+        <KeyField label="Replicate" k="replicateKey" placeholder="r8_…" hint="Alternativa a Fal. En la app Android se llama con el cliente nativo (sin CORS)." />
+        <div><Label>Proveedor IA activo</Label><div className="flex gap-2"><Pill on={s.aiProvider === 'fal'} onClick={() => setSettings({ aiProvider: 'fal' })} className="flex-1">Fal.ai</Pill><Pill on={s.aiProvider === 'replicate'} onClick={() => setSettings({ aiProvider: 'replicate' })} className="flex-1">Replicate</Pill></div></div>
+        <div><Label>Método de generación</Label><div className="flex gap-2"><Pill on={s.aiMode === 't2v'} onClick={() => setSettings({ aiMode: 't2v' })} className="flex-1">Texto → vídeo</Pill><Pill on={s.aiMode === 'i2v'} onClick={() => setSettings({ aiMode: 'i2v' })} className="flex-1">Flux → imagen → vídeo</Pill></div></div>
+        <div><Label>Modelo de vídeo</Label>
+          <div className="flex gap-2 overflow-x-auto pb-1">{s.aiProvider === 'fal' ? FAL_VIDEO_PRESETS.map((m) => <Pill key={m.label} on={s.falVideoModel === m.t2v} onClick={() => setSettings({ falVideoModel: m.t2v, falI2VModel: m.i2v })}>{m.label}</Pill>) : REP_VIDEO_PRESETS.map((m) => <Pill key={m.label} on={s.repVideoModel === m.model} onClick={() => setSettings({ repVideoModel: m.model })}>{m.label}</Pill>)}</div>
+          <input value={s.aiProvider === 'fal' ? s.falVideoModel : s.repVideoModel} onChange={(e) => setSettings(s.aiProvider === 'fal' ? { falVideoModel: e.target.value.trim() } : { repVideoModel: e.target.value.trim() })} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 text-xs outline-none" aria-label="ID del modelo" />
+          {s.aiProvider === 'fal' && <input value={s.falI2VModel} onChange={(e) => setSettings({ falI2VModel: e.target.value.trim() })} className="w-full h-12 mt-2 px-3 rounded-2xl bg-ink-700 border border-white/10 text-xs outline-none" aria-label="Modelo image-to-video" />}
+          <p className="text-[11px] text-zinc-500 mt-1">Los IDs son editables: pega cualquier modelo del catálogo del proveedor. Cada clip consume créditos.</p></div>
+        <div><Label>Origen del metraje</Label><div className="flex gap-2 overflow-x-auto">{([['auto', 'Automático'], ['ai', 'Solo IA'], ['pexels', 'Pexels'], ['pixabay', 'Pixabay'], ['local', 'Local']] as const).map(([k, l]) => <Pill key={k} on={s.footage === k} onClick={() => setSettings({ footage: k })}>{l}</Pill>)}</div>
+          <p className="text-[11px] text-zinc-500 mt-1">Automático: IA (si hay clave) → Pexels → Pixabay → gráficos locales. Requiere Modo API Cloud.</p></div>
+        <div><Label>Color grading por defecto</Label><div className="flex gap-2 overflow-x-auto">{GRADES.map((g) => <Pill key={g.id} on={s.grade === g.id} onClick={() => setSettings({ grade: g.id })}>{g.label}</Pill>)}</div></div>
         <KeyField label="ElevenLabs" k="elevenKey" placeholder="xi-…" hint="Voz en off premium en Open Montage." />
         <div>
           <Label>ID de voz ElevenLabs</Label>
@@ -49,9 +66,9 @@ export default function SettingsSheet() {
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Btn variant="soft" onClick={test} disabled={testing || (!s.geminiKey && !s.openaiKey)}><KeyRound size={17} />{testing ? 'Probando…' : 'Probar LLM'}</Btn>
-          <Btn variant="danger" onClick={() => { setSettings({ geminiKey: '', openaiKey: '', falKey: '', elevenKey: '' }); toast('Claves borradas'); }}><Trash2 size={17} />Borrar claves</Btn>
+          <Btn variant="danger" onClick={() => { setSettings({ geminiKey: '', openaiKey: '', falKey: '', elevenKey: '', replicateKey: '', pexelsKey: '', pixabayKey: '' }); toast('Claves borradas'); }}><Trash2 size={17} />Borrar claves</Btn>
         </div>
-        <p className="text-[11px] text-zinc-500">Nota: Replicate no permite llamadas directas desde el navegador (CORS), por eso Animate usa Fal.ai. Algunos proveedores pueden requerir que actives CORS/clave restringida por dominio.</p>
+        <p className="text-[11px] text-zinc-500">Nota: Replicate no permite CORS desde navegadores web; en la app Android funciona con el cliente HTTP nativo. Los errores de cada proveedor aparecen traducidos en el «Registro técnico» de cada herramienta.</p>
       </div>
     </BottomSheet>
   );
