@@ -12,6 +12,9 @@ export const ELEVEN_PREMADE = [
 export const ELEVEN_DEFAULT = ELEVEN_PREMADE[0].id;
 export const premadeVoiceOr = (id?: string) => (ELEVEN_PREMADE.find((v) => v.id === (id ?? '').trim())?.id ?? ELEVEN_DEFAULT);
 
+/** Modelo Gemini por defecto y su respaldo si da 404. */
+export const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+export const GEMINI_FALLBACK = 'gemini-3-flash';
 /** Limpia una clave pegada: quita espacios, saltos de línea, comillas y caracteres invisibles (U+200B…, BOM). */
 export const cleanKey = (v: unknown) => String(v ?? '').replace(/[\s\u200B-\u200D\u2060\uFEFF"'`]/g, '');
 const KEY_FIELDS = ['geminiKey', 'openaiKey', 'falKey', 'elevenKey', 'replicateKey', 'pexelsKey', 'pixabayKey'] as const;
@@ -44,14 +47,14 @@ export interface Settings {
 const KEY = 'avs.settings.v1';
 const DEFAULT: Settings = {
   mode: 'local', llmProvider: 'auto', geminiKey: '', openaiKey: '', falKey: '', elevenKey: '',
-  geminiModel: 'gemini-2.5-flash', openaiModel: 'gpt-4o-mini', elevenVoice: ELEVEN_DEFAULT,
+  geminiModel: GEMINI_MODEL, openaiModel: 'gpt-4o-mini', elevenVoice: ELEVEN_DEFAULT,
   replicateKey: '', pexelsKey: '', pixabayKey: '', footage: 'auto', aiProvider: 'fal', aiMode: 't2v',
   falVideoModel: 'fal-ai/kling-video/v1.6/standard/text-to-video', falI2VModel: 'fal-ai/kling-video/v1.6/standard/image-to-video', falImageModel: 'fal-ai/flux/dev',
   repVideoModel: 'kwaivgi/kling-v1.6-standard', repImageModel: 'black-forest-labs/flux-schnell', grade: 'cine',
 };
 const normalize = (x: Settings): Settings => {
   const o = { ...x }; for (const k of KEY_FIELDS) o[k] = cleanKey(o[k]);
-  if (!o.geminiModel || o.geminiModel === 'gemini-2.0-flash') o.geminiModel = 'gemini-2.5-flash'; // 2.0 ya no está disponible para claves nuevas
+  if (!o.geminiModel || /^gemini-(1\.5|2\.0|2\.5)-flash(-latest)?$/.test(o.geminiModel.trim())) o.geminiModel = GEMINI_MODEL; // modelos retirados para claves nuevas
   o.geminiModel = o.geminiModel.trim(); o.openaiModel = (o.openaiModel || 'gpt-4o-mini').trim();
   return o;
 };

@@ -47,7 +47,7 @@ export default function SettingsSheet() {
           <div className="flex gap-2 items-center font-bold"><ShieldCheck size={18} className="text-emerald-400" /> Tus claves nunca salen del teléfono</div>
           <p className="text-xs text-zinc-400 leading-relaxed">Se guardan solo en el <code>localStorage</code> de este navegador y se envían únicamente al proveedor correspondiente mediante <code>fetch</code> directo. No hay backend. {s.mode === 'local' ? <b className="text-amber-300">Modo Local activo: no se hace ninguna llamada a la red; el guion, la escena 3D y los subtítulos usan generadores locales.</b> : <b className="text-emerald-300">Modo Cloud activo: las herramientas usan tus APIs si hay clave.</b>}</p>
         </Card>
-        <KeyField label="Google Gemini" k="geminiKey" placeholder="AIza…" hint="Guion, escenas 3D, composición, asistente y transcripción (Gemini 2.x)." />
+        <KeyField label="Google Gemini" k="geminiKey" placeholder="AIza…" hint="Guion, escenas 3D, composición, asistente y transcripción (Gemini 3.5 Flash-Lite)." />
         <KeyField label="OpenAI" k="openaiKey" placeholder="sk-…" hint="LLM (gpt-4o-mini), Whisper (subtítulos) y TTS." />
         <div className="text-[11px] font-bold tracking-wider text-zinc-400 uppercase pt-1">Vídeo real gratuito (Nivel 2)</div>
         <KeyField label="Pexels (gratis)" k="pexelsKey" placeholder="clave de pexels.com/api" hint="Clips de vídeo HD reales (9:16 / 16:9) y fotos para cada escena de Open Montage e Hyperframes." />
