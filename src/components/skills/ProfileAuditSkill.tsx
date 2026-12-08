@@ -1,5 +1,7 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { filesToLLMImages } from "@/lib/media";
+import { haptic } from "@/lib/native";
 import { PROFILE_RUBRIC, RUBRIC_TOTAL } from "@/lib/ai/rubric";
 import type { AccountAudit } from "@/lib/types";
 import { timeAgo } from "@/lib/utils";
@@ -8,7 +10,9 @@ import { Badge, Button, Card, Field, Input, ScoreRing, Textarea } from "../ui";
 import { Section, SkillShell, useRun } from "./shared";
 
 export default function ProfileAuditSkill() {
-  const { store, toast, copy, dataVersion, bump } = useApp();
+  const { store, toast, copy, dataVersion, bump, agent } = useApp();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [seeing, setSeeing] = useState(false);
   const [f, setF] = useState({ name: "", handle: "", bio: "", link: "", highlights: "" });
   const { run, loading, data } = useRun<any>("profile_audit");
   const [result, setResult] = useState<{ score: number; criteria: any[]; bios: string[]; summary: string; priorities: string[] } | null>(null);
@@ -17,8 +21,22 @@ export default function ProfileAuditSkill() {
 
   useEffect(() => { store.list<AccountAudit>("account_audits", { eq: { audit_type: "profile" }, order: "created_at", limit: 5 }).then(setHistory).catch(() => {}); }, [store, dataVersion]);
 
-  const analyze = async () => {
-    const d = await run(f);
+  const fromScreenshot = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setSeeing(true);
+    try {
+      const images = await filesToLLMImages(files, 3);
+      const x = await agent.run<typeof f>("profile_vision", { images });
+      const next = { name: x.name ?? "", handle: x.handle ?? "", bio: x.bio ?? "", link: x.link ?? "", highlights: x.highlights ?? "" };
+      if (!next.bio.trim()) { toast("No pude leer la bio en la captura. Sube una captura nítida del perfil.", "err"); return; }
+      setF(next);
+      toast("Perfil leído de la captura");
+      await analyze(next);
+    } catch (e: any) { toast(e.message, "err"); } finally { setSeeing(false); if (fileRef.current) fileRef.current.value = ""; }
+  };
+
+  const analyze = async (fields: typeof f = f) => {
+    const d = await run(fields);
     if (!d) return;
     // La puntuación se calcula en código: suma de criterios acotados a su máximo (no se confía en un total del LLM).
     const criteria = PROFILE_RUBRIC.map((r) => {
@@ -29,7 +47,8 @@ export default function ProfileAuditSkill() {
     const res = { score, criteria, bios: (d.bios ?? []).slice(0, 3), summary: d.summary ?? "", priorities: d.top_priorities ?? [] };
     setResult(res);
     try {
-      await store.insert("account_audits", { audit_type: "profile", score, input_data: f, ai_diagnosis: { criteria, bios: res.bios, summary: res.summary, top_priorities: res.priorities } });
+      await store.insert("account_audits", { audit_type: "profile", score, input_data: fields, ai_diagnosis: { criteria, bios: res.bios, summary: res.summary, top_priorities: res.priorities } });
+      haptic.success();
       toast("Auditoría guardada en tu historial");
       bump();
     } catch (e: any) { toast(e.message, "err"); }
@@ -40,6 +59,8 @@ export default function ProfileAuditSkill() {
 
   return (
     <SkillShell>
+      <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => fromScreenshot(e.target.files)} />
+      <Button variant="soft" block loading={seeing} onClick={() => fileRef.current?.click()}>📸 Analizar desde captura de pantalla</Button>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Nombre (campo)"><Input value={f.name} onChange={set("name")} placeholder="Ana | Coach de marca" /></Field>
         <Field label="@usuario"><Input value={f.handle} onChange={set("handle")} placeholder="@ana.marca" /></Field>
@@ -47,7 +68,7 @@ export default function ProfileAuditSkill() {
       <Field label="Bio actual"><Textarea value={f.bio} onChange={set("bio")} placeholder="Pega tu bio tal cual" /></Field>
       <Field label="Enlace"><Input value={f.link} onChange={set("link")} placeholder="https://…" /></Field>
       <Field label="Destacadas" hint="nombres separados por coma"><Textarea className="min-h-[72px]" value={f.highlights} onChange={set("highlights")} placeholder="Empieza aquí, Resultados, FAQ, Cómo trabajar conmigo" /></Field>
-      <Button variant="primary" block loading={loading} disabled={!f.bio.trim()} onClick={analyze}>🔍 Auditar perfil</Button>
+      <Button variant="primary" block loading={loading} disabled={!f.bio.trim()} onClick={() => analyze()}>🔍 Auditar perfil</Button>
 
       {result && (
         <div className="animate-slide-up">

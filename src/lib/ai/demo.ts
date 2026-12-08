@@ -313,5 +313,6 @@ export function runDemo(skill: SkillId, input: Record<string, any>, ctx: AgentCo
     case "outlier_analyze": return demoOutlierAnalyze(input, ctx);
     case "outlier_adapt": return demoOutlierAdapt(input, ctx);
     case "plan": return demoPlan(input, ctx);
+    default: throw new Error("Esta función requiere un motor IA real.");
   }
 }

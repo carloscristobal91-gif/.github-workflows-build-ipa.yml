@@ -17,7 +17,7 @@ const CORS: Record<string, string> = {
 export async function OPTIONS() { return new Response(null, { status: 204, headers: CORS }); }
 export const maxDuration = 120;
 
-const SKILLS: SkillId[] = ["reel", "hook_rewrite", "carousel", "story", "caption", "human", "comment", "reply", "dm", "profile_audit", "monthly_audit", "outlier_parse", "outlier_analyze", "outlier_adapt", "plan"];
+const SKILLS: SkillId[] = ["reel", "hook_rewrite", "carousel", "story", "caption", "human", "comment", "reply", "dm", "profile_audit", "monthly_audit", "outlier_parse", "outlier_analyze", "outlier_adapt", "plan", "outlier_vision", "profile_vision", "transcribe"];
 
 /** Estado del agente (para mostrar badge "Demo" / proveedor en la UI). Nunca expone la clave. */
 export async function GET() {

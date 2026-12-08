@@ -86,7 +86,10 @@ export type SkillId =
   | "outlier_parse"
   | "outlier_analyze"
   | "outlier_adapt"
-  | "plan";
+  | "plan"
+  | "outlier_vision"
+  | "profile_vision"
+  | "transcribe";
 
 export interface AgentRequest {
   skill: SkillId | "pipeline";

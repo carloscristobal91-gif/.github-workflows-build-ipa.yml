@@ -3,6 +3,9 @@ import { useEffect, useMemo, useState } from "react";
 import { contentToText, TYPE_META } from "@/lib/contentText";
 import type { ContentItem, ContentStatus, EngagementChecklist, WeeklyPlan } from "@/lib/types";
 import { addDays, cn, DAY_NAMES, dayLabel, mondayOf, timeAgo } from "@/lib/utils";
+import { haptic } from "@/lib/native";
+import { cancelAllPlanNotifications, ensureNotifyPermission, loadNotifyPref, saveNotifyPref, syncPlanNotifications } from "@/lib/notify";
+import Teleprompter from "./Teleprompter";
 import { useApp } from "./AppContext";
 import { Badge, Button, Card, Chip, Empty, Field, Input, ScoreRing, Sheet } from "./ui";
 
@@ -39,6 +42,19 @@ function Planner() {
   const [edit, setEdit] = useState<number | null>(null);
   const [draft, setDraft] = useState<{ format: string; topic: string; best_time: string; content_id: string | null; checklist: EngagementChecklist }>({ format: "Reel", topic: "", best_time: "19:00", content_id: null, checklist: DEFAULT_CHECKLIST });
   const [busy, setBusy] = useState(false);
+  const [notify, setNotify] = useState(false);
+
+  useEffect(() => { loadNotifyPref().then(setNotify); }, []);
+  // Mantiene sincronizadas las notificaciones locales con el plan visible (30 min antes de cada franja).
+  useEffect(() => { if (notify) syncPlanNotifications(week, plans).catch(() => {}); }, [notify, week, plans]);
+
+  const toggleNotify = async () => {
+    haptic.tap();
+    if (notify) { setNotify(false); await saveNotifyPref(false); await cancelAllPlanNotifications(); toast("Recordatorios desactivados", "info"); return; }
+    if (!(await ensureNotifyPermission())) { toast("Permiso de notificaciones denegado. Actívalo en Ajustes del sistema.", "err"); return; }
+    setNotify(true); await saveNotifyPref(true);
+    try { const n = await syncPlanNotifications(week, plans); toast(n ? `${n} recordatorio(s) programado(s) · 30 min antes` : "Activado. Se programarán al planificar días con hora futura", "info"); } catch (e: any) { toast(e.message, "err"); }
+  };
 
   useEffect(() => {
     store.list<WeeklyPlan>("weekly_plans", { eq: { week_start_date: week } }).then(setPlans).catch((e) => toast(e.message, "err"));
@@ -99,6 +115,10 @@ function Planner() {
         <div className="text-center"><div className="font-bold">{dayLabel(week)} – {dayLabel(addDays(week, 6))}</div><div className="text-xs text-zinc-500">{isThisWeek ? "Esta semana" : "Semana"}</div></div>
         <button onClick={() => setWeek(addDays(week, 7))} aria-label="Semana siguiente" className="h-11 w-11 rounded-xl bg-ink-800 text-lg">›</button>
       </div>
+      <label className="mb-3 flex min-h-[44px] cursor-pointer items-center justify-between gap-3 rounded-2xl border border-ink-700 bg-ink-900 px-4 py-2">
+        <span><span className="block text-sm font-semibold">🔔 Notificarme en el móvil</span><span className="block text-xs text-zinc-400">Aviso 30 min antes de cada franja horaria</span></span>
+        <button type="button" role="switch" aria-checked={notify} onClick={toggleNotify} className={cn("relative h-8 w-14 shrink-0 rounded-full transition", notify ? "bg-ig-gradient" : "bg-ink-600")}><span className={cn("absolute top-1 h-6 w-6 rounded-full bg-white transition-all", notify ? "left-7" : "left-1")} /></button>
+      </label>
       <Button variant="soft" block loading={busy} onClick={suggest} className="mb-3">🪄 Proponer días libres con IA</Button>
 
       <div className="space-y-2">
@@ -159,6 +179,7 @@ function Library() {
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [assign, setAssign] = useState<ContentItem | null>(null);
+  const [tele, setTele] = useState<ContentItem | null>(null);
   const [plans, setPlans] = useState<WeeklyPlan[]>([]);
   const week = mondayOf();
 
@@ -223,6 +244,7 @@ function Library() {
                       <Button size="sm" onClick={() => copy(contentToText(c))}>📋 Copiar</Button>
                       <Button size="sm" loading={busy === c.id} onClick={() => humanize(c)}>✨ Humanizar</Button>
                       <Button size="sm" variant="primary" onClick={() => setAssign(c)}>📅 Programar</Button>
+                      {c.skill_type === "reel" && <Button size="sm" onClick={() => setTele(c)}>🎥 Teleprompter</Button>}
                       <Button size="sm" variant="danger" onClick={() => remove(c)}>🗑 Eliminar</Button>
                     </div>
                   </div>
@@ -232,6 +254,7 @@ function Library() {
           })}
         </div>
       )}
+      <Teleprompter open={!!tele} onClose={() => setTele(null)} title={tele?.title} segments={((tele?.raw_output?.reel?.script ?? tele?.raw_output?.script ?? []) as any[]).map((x) => ({ t: x.t, voice: x.voice }))} />
       <Sheet open={!!assign} onClose={() => setAssign(null)} title="Programar en un día libre">
         {freeDays.length === 0 ? <p className="text-sm text-zinc-400">Esta semana ya está completa.</p> : <div className="grid grid-cols-2 gap-2">{freeDays.map(({ n, i }) => <Button key={i} variant="soft" onClick={() => doAssign(i)}>{n}</Button>)}</div>}
       </Sheet>

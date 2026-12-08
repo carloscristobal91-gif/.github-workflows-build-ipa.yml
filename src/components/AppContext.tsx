@@ -1,7 +1,11 @@
 "use client";
 import { Session } from "@supabase/supabase-js";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { AgentClient, agentUrl, createStore, isLocalMode, Store, supabase, USE_EMBEDDED_AGENT } from "@/lib/store";
+import { haptic } from "@/lib/native";
+import { defaultSettings, effectiveBase, EngineSettings, loadSettings, saveSettings } from "@/lib/settings";
+import { DEFAULT_MODELS } from "@/lib/ai/providers";
+import { AgentClient, createStore, isLocalMode, Store, supabase } from "@/lib/store";
+import EngineSettingsSheet from "./EngineSettingsSheet";
 import type { AgentContext, BrandProfile, ContentItem, ContentStatus, SkillType } from "@/lib/types";
 import { copyText } from "@/lib/utils";
 
@@ -22,6 +26,9 @@ interface Ctx {
   dataVersion: number;
   bump: () => void;
   signOut: () => Promise<void>;
+  settings: EngineSettings;
+  updateSettings: (s: EngineSettings) => Promise<void>;
+  openSettings: () => void;
 }
 
 const C = createContext<Ctx | null>(null);
@@ -38,6 +45,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [agentInfo, setAgentInfo] = useState<AgentInfo | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [dataVersion, setDataVersion] = useState(0);
+  const [settings, setSettings] = useState<EngineSettings>(defaultSettings());
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const toastId = useRef(0);
 
   useEffect(() => {
@@ -47,10 +58,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => sub.subscription.unsubscribe();
   }, []);
 
+  useEffect(() => { loadSettings().then(setSettings); }, []);
+
+  const updateSettings = useCallback(async (st: EngineSettings) => { setSettings(st); await saveSettings(st); }, []);
+
+  // Estado del motor según el modo elegido en Ajustes.
   useEffect(() => {
-    if (USE_EMBEDDED_AGENT) { setAgentInfo({ provider: "demo", model: null, demo: true }); return; }
-    fetch(agentUrl).then((r) => r.json()).then(setAgentInfo).catch(() => setAgentInfo({ provider: "?", model: null, demo: true }));
-  }, []);
+    if (settings.mode === "demo" || (settings.mode === "direct" && !settings.apiKey.trim())) { setAgentInfo({ provider: "demo", model: null, demo: true }); return; }
+    if (settings.mode === "direct") { setAgentInfo({ provider: settings.provider, model: settings.model.trim() || DEFAULT_MODELS[settings.provider], demo: false }); return; }
+    const base = effectiveBase(settings);
+    if (process.env.NEXT_PUBLIC_STATIC === "1" && !base) { setAgentInfo({ provider: "sin servidor", model: null, demo: true }); return; }
+    let live = true;
+    fetch(`${base}/api/agent`).then((r) => r.json()).then((i) => live && setAgentInfo(i)).catch(() => live && setAgentInfo({ provider: "servidor sin conexión", model: null, demo: true }));
+    return () => { live = false; };
+  }, [settings]);
 
   const userId = session?.user.id ?? null;
   const store = useMemo(() => createStore(userId), [userId]);
@@ -67,7 +88,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const copy = useCallback(async (text: string, label = "Copiado al portapapeles") => {
-    (await copyText(text)) ? toast(label) : toast("No se pudo copiar", "err");
+    if (await copyText(text)) { haptic.tap(); toast(label); } else toast("No se pudo copiar", "err");
   }, [toast]);
 
   // Contexto que el cliente aporta solo en modo local (con Supabase lo recupera el servidor desde la BD).
@@ -80,7 +101,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [store, brand]);
 
   const agent = useMemo(
-    () => new AgentClient(async () => (supabase ? (await supabase.auth.getSession()).data.session?.access_token ?? null : null), getContext),
+    () => new AgentClient(async () => (supabase ? (await supabase.auth.getSession()).data.session?.access_token ?? null : null), getContext, () => settingsRef.current),
     [getContext]
   );
 
@@ -89,6 +110,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const saveContent: Ctx["saveContent"] = useCallback(async (p) => {
     try {
       const row = await store.insert<ContentItem>("content_library", { skill_type: p.skill_type, title: p.title, raw_output: p.raw_output, humanized_output: p.humanized_output ?? null, hook_score: p.hook_score ?? null, status: p.status ?? "draft" });
+      haptic.success();
       toast("Guardado en tu biblioteca");
       bump();
       return row;
@@ -101,9 +123,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => { await supabase?.auth.signOut(); }, []);
 
   return (
-    <C.Provider value={{ session, authReady, store, agent, brand, setBrand, agentInfo, toast, copy, saveContent, dataVersion, bump, signOut }}>
+    <C.Provider value={{ session, authReady, store, agent, brand, setBrand, agentInfo, toast, copy, saveContent, dataVersion, bump, signOut, settings, updateSettings, openSettings: () => setSettingsOpen(true) }}>
       {children}
-      <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[60] flex flex-col items-center gap-2 px-4" aria-live="polite">
+      <EngineSettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      <div className="pointer-events-none fixed inset-x-0 z-[60] flex flex-col items-center gap-2 px-4" style={{ bottom: "calc(6rem + var(--sab))" }} aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className={`animate-slide-up pointer-events-auto rounded-full px-4 py-2.5 text-sm font-medium shadow-lg ${t.kind === "err" ? "bg-red-600 text-white" : t.kind === "info" ? "bg-ink-600 text-white" : "bg-emerald-500 text-ink-950"}`}>
             {t.msg}

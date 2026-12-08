@@ -3,16 +3,9 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import type { AgentContext, AgentRequest, BrandProfile, PipelineEvent, TableName } from "./types";
 import { uid } from "./utils";
 import { runPipeline, runSkill } from "./ai/agent";
-import type { AIConfig } from "./ai/providers";
-
-/** URL base del backend del agente (despliegue web/Vercel o Edge Function). Vacía = mismo origen. */
-export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
-/** Build estático (APK): no hay servidor Node en el dispositivo. */
-export const IS_STATIC = process.env.NEXT_PUBLIC_STATIC === "1";
-/** Sin servidor disponible: el agente corre en el propio dispositivo en modo demo. */
-export const USE_EMBEDDED_AGENT = IS_STATIC && !API_BASE;
-export const agentUrl = `${API_BASE}/api/agent`;
-const EMBEDDED_CFG: AIConfig = { provider: "gemini", apiKey: null, model: "", demo: true };
+import { AIConfig, DEFAULT_MODELS } from "./ai/providers";
+import { kvGet, kvSet } from "./kv";
+import { effectiveBase, EngineSettings } from "./settings";
 
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const KEY_ = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -76,40 +69,41 @@ function supabaseStore(userId: string): Store {
 
 /* ───────────── Local (localStorage) ───────────── */
 function localStore(): Store {
+  // Persistencia en @capacitor/preferences (con espejo en localStorage) vía kv.ts
   const key = (t: string) => `igas:${t}`;
-  const read = (t: string): any[] => { try { return JSON.parse(localStorage.getItem(key(t)) || "[]"); } catch { return []; } };
-  const write = (t: string, rows: any[]) => localStorage.setItem(key(t), JSON.stringify(rows));
+  const read = async (t: string): Promise<any[]> => { try { return JSON.parse((await kvGet(key(t))) || "[]"); } catch { return []; } };
+  const write = (t: string, rows: any[]) => kvSet(key(t), JSON.stringify(rows));
   return {
     async list(table, opts = {}) {
-      let rows = read(table);
+      let rows = await read(table);
       for (const [k, v] of Object.entries(opts.eq ?? {})) rows = rows.filter((r) => r[k] === v);
       if (opts.order) rows = rows.slice().sort((a, b) => (a[opts.order!] > b[opts.order!] ? 1 : a[opts.order!] < b[opts.order!] ? -1 : 0) * (opts.asc ? 1 : -1));
       return (opts.limit ? rows.slice(0, opts.limit) : rows) as any;
     },
     async insert(table, row) {
-      const rows = read(table);
+      const rows = await read(table);
       const full: Record<string, any> = { id: uid(), user_id: "local", created_at: new Date().toISOString(), ...row };
       if (table === "weekly_plans" && rows.some((r) => r.week_start_date === full.week_start_date && r.day_of_week === full.day_of_week)) throw new Error("Ese día ya tiene una entrada");
       rows.push(full);
-      write(table, rows);
+      await write(table, rows);
       return full as any;
     },
     async update(table, id, patch) {
-      const rows = read(table);
+      const rows = await read(table);
       const i = rows.findIndex((r) => r.id === id);
       if (i < 0) throw new Error("Registro no encontrado");
       rows[i] = { ...rows[i], ...patch };
-      write(table, rows);
+      await write(table, rows);
       return rows[i];
     },
     async remove(table, id) {
-      write(table, read(table).filter((r) => r.id !== id));
-      if (table === "content_library") write("weekly_plans", read("weekly_plans").map((p) => (p.content_id === id ? { ...p, content_id: null } : p)));
+      await write(table, (await read(table)).filter((r) => r.id !== id));
+      if (table === "content_library") await write("weekly_plans", (await read("weekly_plans")).map((p) => (p.content_id === id ? { ...p, content_id: null } : p)));
     },
-    async getBrand() { return read("brand_profiles")[0] ?? null; },
+    async getBrand() { return (await read("brand_profiles"))[0] ?? null; },
     async saveBrand(b) {
       const row = { ...b, id: b.id ?? uid(), user_id: "local", updated_at: new Date().toISOString() };
-      write("brand_profiles", [row]);
+      await write("brand_profiles", [row]);
       return row;
     },
   };
@@ -120,8 +114,20 @@ export function createStore(userId: string | null): Store {
 }
 
 /* ───────────── Cliente del agente ───────────── */
+/** Config de IA para los modos que ejecutan el agente en el propio dispositivo (directo / demo). */
+export function localAIConfig(st: EngineSettings): AIConfig {
+  if (st.mode === "direct" && st.apiKey.trim()) {
+    return { provider: st.provider, apiKey: st.apiKey.trim(), model: st.model.trim() || DEFAULT_MODELS[st.provider], demo: false };
+  }
+  return { provider: st.provider, apiKey: null, model: "", demo: true };
+}
+
 export class AgentClient {
-  constructor(private getToken: () => Promise<string | null>, private getContext: () => Promise<AgentContext>) {}
+  constructor(
+    private getToken: () => Promise<string | null>,
+    private getContext: () => Promise<AgentContext>,
+    private getSettings: () => EngineSettings
+  ) {}
 
   private async headers() {
     const h: Record<string, string> = { "Content-Type": "application/json" };
@@ -130,30 +136,53 @@ export class AgentClient {
     return h;
   }
 
+  /** ¿El agente se ejecuta en el dispositivo (BYOK / demo) en lugar de en un servidor? */
+  private get onDevice() {
+    const st = this.getSettings();
+    return st.mode !== "server";
+  }
+
+  private url() {
+    return `${effectiveBase(this.getSettings())}/api/agent`;
+  }
+
+  private checkServer() {
+    const st = this.getSettings();
+    if (st.mode === "server" && process.env.NEXT_PUBLIC_STATIC === "1" && !effectiveBase(st)) {
+      throw new Error("Modo servidor sin URL. Indica la URL de tu backend en Ajustes de Motor IA.");
+    }
+  }
+
   async run<T = any>(skill: AgentRequest["skill"], input: Record<string, any>): Promise<T> {
-    if (USE_EMBEDDED_AGENT) return (await runSkill(EMBEDDED_CFG, skill as any, input, await this.getContext())) as T;
+    if (this.onDevice) return (await runSkill(localAIConfig(this.getSettings()), skill as any, input, await this.getContext())) as T;
+    this.checkServer();
     const body: AgentRequest = { skill, input };
     if (isLocalMode) body.context = await this.getContext();
-    const res = await fetch(agentUrl, { method: "POST", headers: await this.headers(), body: JSON.stringify(body) });
+    const res = await fetch(this.url(), { method: "POST", headers: await this.headers(), body: JSON.stringify(body) });
     const json = await res.json().catch(() => ({ ok: false, error: "Respuesta inválida del servidor" }));
     if (!res.ok || !json.ok) throw new Error(json.error || `Error ${res.status}`);
     return json.data as T;
   }
 
-  /** Flujo completo con eventos en streaming (NDJSON). */
+  /** Flujo completo con eventos de progreso (streaming NDJSON en modo servidor). */
   async pipeline(input: Record<string, any>, onEvent: (e: PipelineEvent) => void): Promise<void> {
-    if (USE_EMBEDDED_AGENT) {
-      const result = await runPipeline(EMBEDDED_CFG, input, await this.getContext(), { onStep: (step) => onEvent({ type: "step", step }) });
-      onEvent({ type: "done", result, demo: true, provider: "demo" });
+    if (this.onDevice) {
+      const cfg = localAIConfig(this.getSettings());
+      const result = await runPipeline(cfg, input, await this.getContext(), { onStep: (step) => onEvent({ type: "step", step }) });
+      onEvent({ type: "done", result, demo: cfg.demo, provider: cfg.demo ? "demo" : cfg.provider });
       return;
     }
+    this.checkServer();
     const body: AgentRequest = { skill: "pipeline", input };
     if (isLocalMode) body.context = await this.getContext();
-    const res = await fetch(agentUrl, { method: "POST", headers: await this.headers(), body: JSON.stringify(body) });
-    if (!res.ok || !res.body) {
+    const res = await fetch(this.url(), { method: "POST", headers: await this.headers(), body: JSON.stringify(body) });
+    if (!res.ok) {
       const j = await res.json().catch(() => ({}));
       throw new Error(j.error || `Error ${res.status}`);
     }
+    const emit = (line: string) => { const l = line.trim(); if (l) onEvent(JSON.parse(l)); };
+    // CapacitorHttp (nativo) no expone streaming: se procesa el cuerpo completo al terminar.
+    if (!res.body) { (await res.text()).split("\n").forEach(emit); return; }
     const reader = res.body.getReader();
     const dec = new TextDecoder();
     let buf = "";
@@ -162,11 +191,8 @@ export class AgentClient {
       if (done) break;
       buf += dec.decode(value, { stream: true });
       let nl: number;
-      while ((nl = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, nl).trim();
-        buf = buf.slice(nl + 1);
-        if (line) onEvent(JSON.parse(line));
-      }
+      while ((nl = buf.indexOf("\n")) >= 0) { emit(buf.slice(0, nl)); buf = buf.slice(nl + 1); }
     }
+    emit(buf);
   }
 }

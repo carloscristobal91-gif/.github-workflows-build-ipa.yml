@@ -1,5 +1,6 @@
 "use client";
 import { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
+import { useBackHandler } from "@/lib/native";
 import { cn } from "@/lib/utils";
 
 export function Spinner({ className }: { className?: string }) {
@@ -108,10 +109,11 @@ export function Header({ title, subtitle, onBack, right }: { title: string; subt
 }
 
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+  useBackHandler(open, onClose);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end bg-black/60 animate-fade-in" onClick={onClose}>
-      <div className="animate-slide-up max-h-[85dvh] w-full overflow-y-auto rounded-t-3xl border-t border-ink-600 bg-ink-900 p-5 pb-8" onClick={(e) => e.stopPropagation()}>
+      <div className="animate-slide-up max-h-[85dvh] w-full overflow-y-auto rounded-t-3xl border-t border-ink-600 bg-ink-900 p-5" style={{ paddingBottom: "calc(2rem + var(--sab))" }} onClick={(e) => e.stopPropagation()}>
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-ink-600" />
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-lg font-bold">{title}</h2>

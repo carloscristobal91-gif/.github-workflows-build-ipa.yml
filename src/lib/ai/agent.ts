@@ -5,16 +5,20 @@ import { reelToText } from "../reel";
 import { runDemo, heuristicHookScore } from "./demo";
 import { containsForbidden, localHumanize, stripForbidden } from "./humanize";
 import { buildPrompt } from "./prompts";
-import { AIConfig, callLLM, extractJSON } from "./providers";
+import { AIConfig, callLLM, extractJSON, transcribeAudio } from "./providers";
 
 /** Ejecuta una skill: LLM real si hay clave, generador demo si no. */
 export async function runSkill(cfg: AIConfig, skill: SkillId, input: Record<string, any>, ctx: AgentContext): Promise<any> {
+  if (skill === "transcribe") return { transcript: await transcribeAudio(cfg, { mime: input.mime, data: input.data }) };
+  if ((skill === "outlier_vision" || skill === "profile_vision") && cfg.demo) {
+    throw new Error("Analizar capturas requiere un motor IA real (Gemini, OpenAI o Anthropic). Configúralo en Ajustes de Motor IA.");
+  }
   if (cfg.demo) {
     if (skill === "outlier_parse") return { accounts: parseOutlierText(String(input.text ?? "")) };
     return runDemo(skill, input, ctx);
   }
   const p = buildPrompt(skill, input, ctx);
-  const raw = await callLLM(cfg, { system: p.system, user: p.user, temperature: p.temperature });
+  const raw = await callLLM(cfg, { system: p.system, user: p.user, temperature: p.temperature, images: Array.isArray(input.images) ? input.images : undefined });
   return extractJSON(raw);
 }
 

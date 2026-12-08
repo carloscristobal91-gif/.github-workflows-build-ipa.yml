@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { BrandProfile } from "@/lib/types";
 import { cn, splitList } from "@/lib/utils";
 import { isLocalMode } from "@/lib/store";
+import { useBackHandler } from "@/lib/native";
 import { useApp } from "./AppContext";
 import { Badge, Button, Card, Chip, Field, Header, Input, Textarea } from "./ui";
 
@@ -10,14 +11,15 @@ const TONES = ["Cercano y directo", "Profesional y claro", "Divertido y desenfad
 const EMPTY: BrandProfile = { niche: "", target_audience: "", main_offer: "", tone_of_voice: "", forbidden_words: [], content_pillars: [] };
 const STEPS = ["Nicho", "Audiencia", "Oferta", "Tono de voz", "Pilares y límites"];
 
-export default function BrandTab() {
-  const { brand, setBrand, store, toast, session, signOut, agentInfo } = useApp();
+export default function BrandTab({ active = true }: { active?: boolean }) {
+  const { brand, setBrand, store, toast, agentInfo, openSettings } = useApp();
   const [editing, setEditing] = useState(false);
   const [step, setStep] = useState(0);
   const [f, setF] = useState<BrandProfile>(EMPTY);
   const [forbidden, setForbidden] = useState("");
   const [pillars, setPillars] = useState("");
   const [saving, setSaving] = useState(false);
+  useBackHandler(active && editing && (step > 0 || !!brand), () => { if (step > 0) setStep(step - 1); else setEditing(false); });
 
   useEffect(() => {
     setF(brand ?? EMPTY);
@@ -47,6 +49,7 @@ export default function BrandTab() {
         ))}
         <Card><div className="text-xs font-bold uppercase tracking-wider text-zinc-500">Pilares de contenido</div><div className="mt-2 flex flex-wrap gap-2">{brand.content_pillars.length ? brand.content_pillars.map((p) => <Badge key={p} tone="violet">{p}</Badge>) : "—"}</div></Card>
         <Card><div className="text-xs font-bold uppercase tracking-wider text-zinc-500">Palabras prohibidas</div><div className="mt-2 flex flex-wrap gap-2">{brand.forbidden_words.length ? brand.forbidden_words.map((p) => <Badge key={p} tone="pink">{p}</Badge>) : "—"}</div></Card>
+        <Card onClick={openSettings} className="flex items-center gap-3"><span className="text-2xl">⚙️</span><div className="flex-1"><div className="font-semibold">Ajustes de Motor IA</div><div className="text-[13px] text-zinc-400">Clave propia, servidor o demo — sin recompilar</div></div><span>→</span></Card>
         <Account />
       </div>
     );

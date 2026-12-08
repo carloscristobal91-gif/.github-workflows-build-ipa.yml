@@ -11,6 +11,7 @@ import ProfileAuditSkill from "./skills/ProfileAuditSkill";
 import RepliesSkill from "./skills/RepliesSkill";
 import ReelSkill from "./skills/ReelSkill";
 import StorySkill from "./skills/StorySkill";
+import { useBackHandler } from "@/lib/native";
 import { Card, Header } from "./ui";
 
 interface SkillDef { id: string; icon: string; title: string; desc: string; n: number; Comp: ComponentType<any> }
@@ -29,8 +30,9 @@ export const SKILLS: SkillDef[] = [
   { id: "monthly", n: 13, icon: "📈", title: "Auditoría Mensual", desc: "Métricas vs mes anterior + 3 ajustes", Comp: MonthlySkill },
 ];
 
-export default function CreateTab({ initial }: { initial?: { skill: string; idea?: string } | null }) {
+export default function CreateTab({ initial, active = true }: { initial?: { skill: string; idea?: string } | null; active?: boolean }) {
   const [open, setOpen] = useState<{ skill: string; idea?: string } | null>(initial ?? null);
+  useBackHandler(active && !!open, () => setOpen(null));
   const def = open ? SKILLS.find((s) => s.id === open.skill) : null;
 
   if (def) {

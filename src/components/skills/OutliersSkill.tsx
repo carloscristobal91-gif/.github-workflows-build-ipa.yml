@@ -1,5 +1,7 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { filesToLLMImages } from "@/lib/media";
+import { haptic } from "@/lib/native";
 import { computeOutliers, MAX_ACCOUNTS, MIN_ACCOUNTS, OUTLIER_MIN_RATIO, parseReelLines, AccountInput, OutlierResult } from "@/lib/outliers";
 import type { ViralOutlier } from "@/lib/types";
 import { cn, fmtNum } from "@/lib/utils";
@@ -15,7 +17,8 @@ export default function OutliersSkill({ onUseIdea }: { onUseIdea?: (idea: string
   const [mode, setMode] = useState<"form" | "text">("form");
   const [rows, setRows] = useState<Row[]>(Array.from({ length: MIN_ACCOUNTS }, blank));
   const [free, setFree] = useState("");
-  const [busy, setBusy] = useState<"" | "parse" | "analyze">("");
+  const [busy, setBusy] = useState<"" | "parse" | "analyze" | "vision">("");
+  const fileRef = useRef<HTMLInputElement>(null);
   const [calc, setCalc] = useState<{ all: OutlierResult[]; winners: OutlierResult[]; medians: Record<string, number> } | null>(null);
   const [saved, setSaved] = useState<ViralOutlier[]>([]);
   const [adapting, setAdapting] = useState<string | null>(null);
@@ -37,11 +40,12 @@ export default function OutliersSkill({ onUseIdea }: { onUseIdea?: (idea: string
     } catch (e: any) { toast(e.message, "err"); } finally { setBusy(""); }
   };
 
-  const analyze = async () => {
-    const accounts: AccountInput[] = rows
-      .map((r) => ({ handle: "@" + r.handle.trim().replace(/^@/, ""), reels: parseReelLines(r.reels) }))
-      .filter((a) => a.handle.length > 1 && a.reels.length > 0);
-    if (accounts.length < MIN_ACCOUNTS) { toast(`Necesitas al menos ${MIN_ACCOUNTS} cuentas con vistas (tienes ${accounts.length})`, "err"); return; }
+  const rowsToAccounts = (rs: Row[]): AccountInput[] =>
+    rs.map((r) => ({ handle: "@" + r.handle.trim().replace(/^@/, ""), reels: parseReelLines(r.reels) })).filter((a) => a.handle.length > 1 && a.reels.length > 0);
+
+  const runAnalysis = async (accounts: AccountInput[], min: number) => {
+    if (accounts.length < min) { toast(`Necesitas al menos ${min} cuentas con vistas (tienes ${accounts.length})`, "err"); return; }
+    // Mediana por cuenta y ratio: siempre calculados en código.
     const res = computeOutliers(accounts);
     setCalc(res);
     if (!res.winners.length) { toast(`Ningún reel supera ${OUTLIER_MIN_RATIO}× la mediana de su cuenta`, "info"); return; }
@@ -55,9 +59,31 @@ export default function OutliersSkill({ onUseIdea }: { onUseIdea?: (idea: string
         await store.insert("viral_outliers", { competitor_handle: w.handle, reel_topic: w.topic, views: w.views, account_median_views: w.median, outlier_ratio: w.ratio, detected_hook_formula: a.detected_hook_formula ?? null, adapted_idea: a.adapted_idea ?? null });
         n++;
       }
+      haptic.success();
       toast(`${n} outliers guardados`);
       bump();
     } catch (e: any) { toast(e.message, "err"); } finally { setBusy(""); }
+  };
+
+  const analyze = () => runAnalysis(rowsToAccounts(rows), MIN_ACCOUNTS);
+
+  /** Captura(s) de pantalla → LLM multimodal extrae cuentas y vistas → medianas/ratios en código. */
+  const fromScreenshots = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setBusy("vision");
+    try {
+      const images = await filesToLLMImages(files, 4);
+      const d = await agent.run<{ accounts: AccountInput[] }>("outlier_vision", { images });
+      const found = (d.accounts ?? []).filter((a) => a.reels?.length);
+      if (!found.length) { toast("No encontré vistas en la captura. Prueba con la pestaña Reels a pantalla completa.", "err"); return; }
+      const newRows = found.map((a) => ({ handle: a.handle, reels: a.reels.map((r) => `${r.topic} - ${r.views}`).join("\n") }));
+      const merged = [...rows.filter((r) => r.handle.trim() || r.reels.trim()), ...newRows].slice(0, MAX_ACCOUNTS);
+      while (merged.length < MIN_ACCOUNTS) merged.push(blank());
+      setRows(merged);
+      setMode("form");
+      toast(`${found.length} cuenta(s) leída(s) de la captura`);
+      await runAnalysis(rowsToAccounts(merged), 1);
+    } catch (e: any) { toast(e.message, "err"); } finally { setBusy(""); if (fileRef.current) fileRef.current.value = ""; }
   };
 
   const adapt = async (o: ViralOutlier) => {
@@ -77,6 +103,9 @@ export default function OutliersSkill({ onUseIdea }: { onUseIdea?: (idea: string
           <button key={m} onClick={() => setMode(m)} className={cn("min-h-[44px] rounded-lg text-sm font-semibold", mode === m ? "bg-ink-600" : "text-zinc-400")}>{m === "form" ? "Por cuentas" : "Pegar texto libre"}</button>
         ))}
       </div>
+
+      <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => fromScreenshots(e.target.files)} />
+      <Button variant="soft" block loading={busy === "vision"} onClick={() => fileRef.current?.click()}>📸 Analizar desde captura de pantalla</Button>
 
       {mode === "text" ? (
         <>

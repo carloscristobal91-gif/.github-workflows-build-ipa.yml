@@ -6,6 +6,10 @@ const config: CapacitorConfig = {
   webDir: "out",
   backgroundColor: "#0b0b12",
   android: { allowMixedContent: false },
+  plugins: {
+    // fetch() nativo: sin CORS ni límites del WebView al llamar a Gemini/OpenAI/Anthropic o a tu servidor.
+    CapacitorHttp: { enabled: true },
+  },
 };
 
 export default config;

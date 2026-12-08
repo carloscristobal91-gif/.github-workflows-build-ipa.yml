@@ -1,6 +1,7 @@
 "use client";
 import { ReactNode, useCallback, useState } from "react";
 import type { ContentStatus, SkillId, SkillType } from "@/lib/types";
+import { haptic, shareText } from "@/lib/native";
 import { useApp } from "../AppContext";
 import { Button, Card } from "../ui";
 
@@ -13,6 +14,7 @@ export function useRun<T = any>(skill: SkillId) {
     try {
       const d = await agent.run<T>(skill, input);
       setData(d);
+      haptic.success();
       return d;
     } catch (e: any) {
       toast(e.message || "Error del agente", "err");
@@ -44,6 +46,13 @@ export function ResultActions({ text, save, onHumanized }: {
     } catch (e: any) { toast(e.message, "err"); } finally { setBusy(false); }
   };
 
+  const doShare = async () => {
+    haptic.tap();
+    const r = await shareText(hum?.text ?? text, save?.title);
+    if (r === "copied") toast("Copiado (compartir no disponible aquí)");
+    else if (r === "failed") toast("No se pudo compartir", "err");
+  };
+
   const doSave = async () => {
     if (!save) return;
     const row = await saveContent({ skill_type: save.skill_type, title: save.title, raw_output: save.raw, humanized_output: hum?.text ?? null, hook_score: save.hook_score ?? null, status: save.status ?? "draft" });
@@ -52,8 +61,9 @@ export function ResultActions({ text, save, onHumanized }: {
 
   return (
     <div className="mt-3 space-y-3">
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2">
         <Button variant="soft" onClick={() => copy(hum?.text ?? text)}>📋 Copiar</Button>
+        <Button variant="soft" onClick={doShare}>↗ Compartir</Button>
         <Button variant="soft" onClick={humanize} loading={busy}>✨ Humanizar</Button>
         {save ? <Button variant={saved ? "ghost" : "primary"} onClick={doSave} disabled={saved}>{saved ? "✓ Guardado" : "💾 Guardar"}</Button> : <span />}
       </div>

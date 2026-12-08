@@ -119,6 +119,20 @@ export function buildPrompt(skill: SkillId, input: Record<string, any>, ctx: Age
         system: sys(`SKILL: Adaptador de outliers. Crea una NUEVA versión adaptada de este reel viral para la marca, con un ángulo distinto al ya usado.\nEsquema JSON: {"detected_hook_formula":"","adapted_idea":"idea en 2-3 frases con hook propuesto"}\nFÓRMULAS:\n${formulasForPrompt()}`),
         user: `Reel viral de ${input.handle}: "${input.topic}" (${input.views} vistas, ${input.ratio}× su mediana). Versión previa: ${input.previous || "ninguna"}`,
       };
+    case "outlier_vision":
+      return {
+        system: `${BASE}\nSKILL: Lector de capturas de Instagram. Recibes 1 o más capturas de perfiles/reels (pestaña Reels o cuadrícula con contadores de visualizaciones). Extrae SOLO lo que se ve; no inventes.\nEsquema JSON: {"accounts":[{"handle":"@cuenta","reels":[{"topic":"descripción corta del reel (o 'Reel N' si no se ve)","views":número entero}]}]}\nConvierte "12,5 mil"/"12.5K"→12500 y "1,2 M"→1200000. Si el @ no se ve, usa "@cuenta_captura".`,
+        user: "Extrae las cuentas y las visualizaciones de cada reel visibles en las capturas.",
+        temperature: 0.1,
+      };
+    case "profile_vision":
+      return {
+        system: `${BASE}\nSKILL: Lector de capturas de perfil de Instagram. Extrae SOLO lo visible; deja "" lo que no se vea.\nEsquema JSON: {"name":"campo nombre","handle":"@usuario","bio":"bio completa con saltos de línea","link":"enlace","highlights":"nombres de las destacadas separados por coma"}`,
+        user: "Extrae los datos del perfil de las capturas.",
+        temperature: 0.1,
+      };
+    case "transcribe":
+      throw new Error("transcribe no usa prompt");
     case "plan":
       return {
         system: sys(`SKILL: Planificador semanal.\nEsquema JSON: {"days":[{"day_of_week":0,"format":"Reel|Carrusel|Story|Post|Live","topic":"tema concreto","best_time":"HH:MM"}]}\nReglas: 7 días (0=lunes), mezcla de formatos con mayoría de reels, alterna pilares de contenido, un día de descanso suave (solo stories).`),

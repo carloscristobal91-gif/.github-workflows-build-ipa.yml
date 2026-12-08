@@ -1,5 +1,9 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { haptic } from "@/lib/native";
+import { VoiceRecorder } from "@/lib/media";
+import { blobToBase64 } from "@/lib/native";
+import Teleprompter from "./Teleprompter";
 import type { ContentItem, PipelineEvent, PipelineResult, PipelineStep, ViralOutlier, WeeklyPlan } from "@/lib/types";
 import { addDays, DAY_NAMES, mondayOf, timeAgo } from "@/lib/utils";
 import { reelToText } from "@/lib/reel";
@@ -12,7 +16,7 @@ const DEFAULT_CHECK = {
 };
 
 export default function HomeTab({ goBrand, goCreate }: { goBrand: () => void; goCreate: () => void }) {
-  const { agent, store, brand, toast, saveContent, agentInfo, dataVersion, bump, copy } = useApp();
+  const { agent, store, brand, toast, saveContent, agentInfo, dataVersion, bump, copy, openSettings } = useApp();
   const [idea, setIdea] = useState("");
   const [outliers, setOutliers] = useState<ViralOutlier[]>([]);
   const [outlierText, setOutlierText] = useState<string | null>(null);
@@ -24,6 +28,42 @@ export default function HomeTab({ goBrand, goCreate }: { goBrand: () => void; go
   const [plans, setPlans] = useState<WeeklyPlan[]>([]);
   const [stats, setStats] = useState({ content: 0, outliers: 0, planned: 0 });
   const week = mondayOf();
+  const [tele, setTele] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [secs, setSecs] = useState(0);
+  const [transcribing, setTranscribing] = useState(false);
+  const recRef = useRef<VoiceRecorder | null>(null);
+
+  useEffect(() => {
+    if (!recording) return;
+    const id = setInterval(() => setSecs((x) => x + 1), 1000);
+    return () => clearInterval(id);
+  }, [recording]);
+  useEffect(() => () => recRef.current?.cancel(), []);
+
+  /** Dictado: graba → transcribe (Gemini/OpenAI) → lanza el flujo completo con la idea dictada. */
+  const toggleRecord = async () => {
+    if (!recording) {
+      if (!VoiceRecorder.supported()) { toast("Este dispositivo no permite grabar audio", "err"); return; }
+      try {
+        const r = new VoiceRecorder();
+        await r.start();
+        recRef.current = r; setSecs(0); setRecording(true); haptic.heavy();
+      } catch { toast("Permiso de micrófono denegado", "err"); }
+      return;
+    }
+    setRecording(false); setTranscribing(true); haptic.tap();
+    try {
+      const { blob, mime } = await recRef.current!.stop();
+      if (blob.size < 1500) throw new Error("No se oyó nada. Mantén pulsado un poco más y habla cerca del micrófono.");
+      const d = await agent.run<{ transcript: string }>("transcribe", { mime, data: await blobToBase64(blob) });
+      if (!d.transcript?.trim()) throw new Error("No pude transcribir el audio");
+      setIdea(d.transcript.trim()); setOutlierText(null);
+      toast("Idea transcrita · generando guion…", "info");
+      setTranscribing(false);
+      await launch(d.transcript.trim());
+    } catch (e: any) { toast(e.message || "Error al transcribir", "err"); } finally { setTranscribing(false); }
+  };
 
   useEffect(() => {
     (async () => {
@@ -40,12 +80,13 @@ export default function HomeTab({ goBrand, goCreate }: { goBrand: () => void; go
 
   const brandDone = brand ? [brand.niche, brand.target_audience, brand.main_offer, brand.tone_of_voice].filter(Boolean).length : 0;
 
-  const launch = async () => {
+  const launch = async (text: string = idea) => {
     setRunning(true); setResult(null); setSavedItem(null); setSteps([]);
     const onEvent = async (e: PipelineEvent) => {
       if (e.type === "step") setSteps((prev) => { const i = prev.findIndex((s) => s.id === e.step.id); return i < 0 ? [...prev, e.step] : prev.map((s, j) => (j === i ? e.step : s)); });
       if (e.type === "error") toast(e.error, "err");
       if (e.type === "done") {
+        haptic.success();
         setResult(e.result);
         // 5) Guarda todo el paquete unido en content_library
         const row = await saveContent({
@@ -59,7 +100,7 @@ export default function HomeTab({ goBrand, goCreate }: { goBrand: () => void; go
         setSavedItem(row);
       }
     };
-    try { await agent.pipeline({ idea, outlier: outlierText }, onEvent); }
+    try { await agent.pipeline({ idea: text, outlier: outlierText }, onEvent); }
     catch (e: any) { toast(e.message, "err"); }
     finally { setRunning(false); }
   };
@@ -83,9 +124,11 @@ export default function HomeTab({ goBrand, goCreate }: { goBrand: () => void; go
   return (
     <div className="animate-fade-in space-y-5">
       <div>
-        <p className="text-sm text-zinc-400">Hola 👋</p>
-        <h1 className="text-2xl font-extrabold">Tu agente de crecimiento</h1>
-        {agentInfo && <div className="mt-2"><Badge tone={agentInfo.demo ? "amber" : "green"}>{agentInfo.demo ? "Modo demo · sin clave de IA" : `IA: ${agentInfo.provider} · ${agentInfo.model}`}</Badge></div>}
+        <div className="flex items-start justify-between gap-2">
+          <div><p className="text-sm text-zinc-400">Hola 👋</p><h1 className="text-2xl font-extrabold">Tu agente de crecimiento</h1></div>
+          <button onClick={openSettings} aria-label="Ajustes de Motor IA" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-ink-800 text-xl active:bg-ink-700">⚙️</button>
+        </div>
+        {agentInfo && <button onClick={openSettings} className="mt-2 min-h-[44px] text-left"><Badge tone={agentInfo.demo ? "amber" : "green"}>{agentInfo.demo ? "Modo demo · toca para configurar tu motor IA" : `IA: ${agentInfo.provider} · ${agentInfo.model}`}</Badge></button>}
       </div>
 
       {brandDone < 4 && (
@@ -103,6 +146,11 @@ export default function HomeTab({ goBrand, goCreate }: { goBrand: () => void; go
       <Card className="border-brand-500/40 bg-gradient-to-b from-ink-800 to-ink-900">
         <div className="mb-1 flex items-center gap-2"><span className="text-xl">⚡</span><h2 className="text-lg font-bold">Flujo completo · 1 click</h2></div>
         <p className="mb-3 text-[13px] text-zinc-400">Reel → autoevaluación de hook (reescribe si &lt; 8) → humanizador → caption SEO → biblioteca.</p>
+        <div className="mb-2 flex items-center gap-2">
+          <button onClick={toggleRecord} disabled={running || transcribing} aria-label={recording ? "Detener grabación" : "Dictar idea por voz"} className={`flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border text-sm font-semibold disabled:opacity-50 ${recording ? "animate-pulse border-red-500 bg-red-500/15 text-red-300" : "border-ink-600 bg-ink-800"}`}>
+            {transcribing ? <><span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" /> Transcribiendo…</> : recording ? `⏹ Detener · ${String(Math.floor(secs / 60)).padStart(2, "0")}:${String(secs % 60).padStart(2, "0")}` : "🎙️ Dictar idea por voz"}
+          </button>
+        </div>
         <Field label="Idea">
           <Textarea value={idea} onChange={(e) => { setIdea(e.target.value); setOutlierText(null); }} placeholder="Ej: por qué tu bio no convierte" />
         </Field>
@@ -118,7 +166,7 @@ export default function HomeTab({ goBrand, goCreate }: { goBrand: () => void; go
             </div>
           </div>
         )}
-        <Button className="mt-4" variant="primary" block loading={running} disabled={!idea.trim()} onClick={launch}>🚀 Ejecutar flujo completo</Button>
+        <Button className="mt-4" variant="primary" block loading={running} disabled={!idea.trim()} onClick={() => launch()}>🚀 Ejecutar flujo completo</Button>
 
         {steps.length > 0 && (
           <ol className="mt-4 space-y-2" aria-label="Progreso del flujo">
@@ -138,6 +186,8 @@ export default function HomeTab({ goBrand, goCreate }: { goBrand: () => void; go
             <div className="flex items-center gap-3"><ScoreRing score={result.hook_score} label="Hook final" /><div className="min-w-0"><div className="text-xs font-bold uppercase text-emerald-300">Paquete listo {savedItem && "· guardado ✓"}</div><div className="font-bold leading-snug">{result.reel.hook?.text}</div></div></div>
             {result.hook_attempts.length > 1 && <p className="mt-2 text-xs text-zinc-400">Evolución del hook: {result.hook_attempts.map((a) => `${a.score}/10`).join(" → ")}</p>}
           </Card>
+          <Button variant="ghost" block onClick={() => setTele(true)}>🎥 Modo Teleprompter</Button>
+          <Teleprompter open={tele} onClose={() => setTele(false)} title={result.title} segments={(result.reel.script ?? []).map((x: any) => ({ t: x.t, voice: x.voice }))} />
           <Card><div className="mb-1 text-xs font-bold uppercase text-zinc-400">Guion humanizado</div><p className="whitespace-pre-wrap text-[15px] leading-relaxed">{result.humanized}</p><Button className="mt-2" size="sm" variant="soft" onClick={() => copy(result.humanized)}>📋 Copiar guion</Button></Card>
           <Card><div className="mb-1 text-xs font-bold uppercase text-zinc-400">Caption SEO</div><p className="whitespace-pre-wrap text-[15px] leading-relaxed">{result.caption.full}</p><Button className="mt-2" size="sm" variant="soft" onClick={() => copy(result.caption.full ?? "")}>📋 Copiar caption</Button></Card>
           <Button variant="primary" block disabled={!savedItem} onClick={() => setAssignOpen(true)}>📅 Asignar a un día de la semana</Button>
