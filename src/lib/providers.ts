@@ -154,10 +154,14 @@ export interface StockHit { url: string; kind: 'video' | 'image'; engine: string
 const orient = (r: Ratio) => (r === '9:16' ? 'portrait' : r === '16:9' ? 'landscape' : 'square');
 const targetW = (r: Ratio) => (r === '9:16' ? 720 : r === '16:9' ? 1280 : 960);
 
+/** Modo oscuro: cuando la escena pide noche, niebla o suspense, se descartan clips soleados/alegres y se añade ambiente oscuro a la búsqueda. */
+let stockDark = false; export const setStockDark = (on: boolean) => { stockDark = on; };
+export const BRIGHT_TAGS = /sunny|sunshine|summer|beach|bright|sunset|holiday|party|happy|smile|colorful|flowers?|blue sky|verano|playa|soleado/i;
+const darkQ = (q: string) => (stockDark && !/dark|night|fog|noche|niebla/i.test(q) ? `${q} dark night fog` : q);
 export async function pexelsVideo(q: string, ratio: Ratio, skip = 0): Promise<StockHit | null> {
   const key = getSettings().pexelsKey; if (!key) throw new ApiError('nokey', 'Falta clave Pexels', undefined, 'Pexels');
-  const d = await (await http('Pexels', `https://api.pexels.com/videos/search?query=${encodeURIComponent(q)}&orientation=${orient(ratio)}&size=medium&per_page=12`, { headers: { Authorization: key } })).json();
-  const vids = (d.videos ?? []).filter((v: any) => v.duration >= 3).slice(skip);
+  const d = await (await http('Pexels', `https://api.pexels.com/videos/search?query=${encodeURIComponent(darkQ(q))}&orientation=${orient(ratio)}&size=medium&per_page=12`, { headers: { Authorization: key } })).json();
+  const vids = (d.videos ?? []).filter((v: any) => v.duration >= 3 && !(stockDark && BRIGHT_TAGS.test(String(v.url ?? '')))).slice(skip);
   for (const v of vids) {
     const files = (v.video_files ?? []).filter((f: any) => f.file_type === 'video/mp4' && f.width && f.height);
     // HD razonable: el más cercano al ancho objetivo (prefiere ≥ objetivo, ≤1080 para no saturar la RAM)
@@ -177,9 +181,9 @@ export async function pexelsPhoto(q: string, ratio: Ratio, skip = 0): Promise<St
 export const BAD_TAGS = /green\s*-?\s*screen|greenscreen|chroma|croma|template|plantilla/i;
 export async function pixabayVideo(q: string, ratio: Ratio, skip = 0): Promise<StockHit | null> {
   const key = getSettings().pixabayKey; if (!key) throw new ApiError('nokey', 'Falta clave Pixabay', undefined, 'Pixabay');
-  const d = await (await http('Pixabay', `https://pixabay.com/api/videos/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(q)}&per_page=20&safesearch=true`)).json();
+  const d = await (await http('Pixabay', `https://pixabay.com/api/videos/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(darkQ(q))}&per_page=20&safesearch=true`)).json();
   const want = ratio === '9:16' ? 0.56 : ratio === '16:9' ? 1.78 : 1;
-  const hits = (d.hits ?? []).map((h: any) => ({ h, v: h.videos?.large?.url ? h.videos.large : h.videos?.medium })).filter((x: any) => x.v?.url && x.h.duration >= 3 && !BAD_TAGS.test(`${x.h.tags ?? ''} ${x.h.pageURL ?? ''}`))
+  const hits = (d.hits ?? []).map((h: any) => ({ h, v: h.videos?.large?.url ? h.videos.large : h.videos?.medium })).filter((x: any) => x.v?.url && x.h.duration >= 3 && !BAD_TAGS.test(`${x.h.tags ?? ''} ${x.h.pageURL ?? ''}`) && !(stockDark && BRIGHT_TAGS.test(`${x.h.tags ?? ''}`)))
     .sort((a: any, b: any) => Math.abs(a.v.width / a.v.height - want) - Math.abs(b.v.width / b.v.height - want));
   const x = hits[skip]; return x ? { url: x.v.url, kind: 'video', engine: `Pixabay ${x.v.width}×${x.v.height}`, credit: x.h.user } : null;
 }

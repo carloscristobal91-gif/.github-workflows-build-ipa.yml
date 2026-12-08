@@ -10,6 +10,7 @@ import { drawBlock } from '../lib/blockRender';
 import { drawMotionScene, motionTransition, transFor, ART_LABEL, ART_DESC, pickArt } from '../lib/motion';
 import { exportDeterministicMp4, canEncodeMp4 } from '../video/deterministicMp4Exporter';
 import { themeForMood, THEMES, THEME_LABEL, previewTheme, type Mood, type MusicTheme } from '../audio/thematicMusicEngine';
+import { setStockDark } from '../lib/providers';
 import { inferBackdrop, isBackdrop } from '../lib/backdrops';
 import { bubbleFor, moodFor, defaultCharacters, defaultVocal, offlineContinuation, rosterText, isMood } from '../lib/story';
 import { normChar, type CharacterDesign } from '../lib/characters';
@@ -200,6 +201,7 @@ export default function Montage({ active }: { active: boolean }) {
 
   // ---------- Fase 2: clips (IA Cloud → Pexels → Pixabay → local)
   const mediaPhase = async () => {
+    { const mo = getProject().concept.mood; setStockDark(mo === 'horror_suspense' || mo === 'mystery_lore' || /noche|oscur|niebla|terror|sombr|tormenta|miedo|nocturn/i.test(S.current.scenes.map((x) => x.text).join(' '))); }
     const sc = S.current.scenes; const chain = engineChain(); const eng = chain[Math.min(alt.current.media, chain.length - 1)]; const ratio = ratioOf(S.current.aspect); const cur = getSettings();
     setPh('media', { state: 'run', err: undefined, engine: ENG_LABEL[eng], detail: 'preparando…' }); logAdd('info', 'montage', `Obtención de clips con motor: ${ENG_LABEL[eng]}`, ENG_LABEL[eng]);
     if (eng === 'local') {
