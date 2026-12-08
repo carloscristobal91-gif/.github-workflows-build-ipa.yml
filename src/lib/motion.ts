@@ -1,6 +1,8 @@
 // Motor local de motion graphics vectoriales (Canvas 2D): fondos animados multicapa, ilustraciones por palabra clave
 // con trazos animados (lineDashOffset), tipografía cinética, transiciones con inercia. Sin dependencias ni descargas.
 import type { Palette } from './blocks';
+import { drawBackdrop, inferBackdrop, isBackdrop } from './backdrops';
+import { SCENE_ART, SCENE_LABEL, SCENE_DESC, drawSceneArtFramed, isSceneArt, type SceneArtId } from './sceneArt';
 import { BUBBLE, drawCharacter, drawProp, bubble, isPose, isProp, isStyle, styleFor, type Pose, type Prop, type CharStyle } from './characters';
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -16,9 +18,11 @@ export const bezier = (x1: number, y1: number, x2: number, y2: number) => (x: nu
 export const easeOut = bezier(0.22, 1, 0.36, 1); export const easeInOut = bezier(0.65, 0, 0.35, 1);
 const rr = (g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); };
 
-export type ArtId = 'espresso' | 'latte' | 'cafe' | 'neural' | 'atom' | 'code' | 'timeline' | 'callout' | 'dream' | 'orbit' | 'moonfade' | 'scale' | 'steps' | 'film' | 'bread' | 'coffee' | 'bars' | 'line' | 'cards' | 'bulb' | 'clock' | 'star' | 'social' | 'nodes' | 'dumbbell' | 'book' | 'coin' | 'rocket' | 'tag' | 'flask' | 'storefront' | 'roadmap' | 'door' | 'badge' | 'files';
-export const ART_LABEL: Record<ArtId, string> = { espresso: 'Espresso (portafiltro)', latte: 'Latte art', cafe: 'Cafetería artesanal', neural: 'Red neuronal', atom: 'Átomo', code: 'Código / interfaz', timeline: 'Línea de tiempo', callout: 'Tarjeta destacada', dream: 'Sueño y ondas', orbit: 'Órbita Tierra-Luna', moonfade: 'Luna desapareciendo', scale: 'Balanza de decisiones', steps: 'Escalera de pasos', film: 'Storyboard / película', bread: 'Pan de masa madre', coffee: 'Café', bars: 'Barras', line: 'Gráfico', cards: 'Tarjetas', bulb: 'Idea', clock: 'Reloj', star: 'Estrella', social: 'Redes', nodes: 'Nodos', dumbbell: 'Pesas', book: 'Libro', coin: 'Moneda', rocket: 'Cohete', tag: 'Oferta', flask: 'Ciencia', storefront: 'Local y ubicación', roadmap: 'Hoja de ruta / crecimiento', door: 'Puerta misteriosa', badge: 'Placa de policía', files: 'Expedientes' };
-export const ART_DESC: Record<ArtId, string> = {
+type BaseArt = 'espresso' | 'latte' | 'cafe' | 'neural' | 'atom' | 'code' | 'timeline' | 'callout' | 'dream' | 'orbit' | 'moonfade' | 'scale' | 'steps' | 'film' | 'bread' | 'coffee' | 'bars' | 'line' | 'cards' | 'bulb' | 'clock' | 'star' | 'social' | 'nodes' | 'dumbbell' | 'book' | 'coin' | 'rocket' | 'tag' | 'flask' | 'storefront' | 'roadmap' | 'door' | 'badge' | 'files';
+export type ArtId = BaseArt | SceneArtId;
+const BASE_LABEL: Record<BaseArt, string> = { espresso: 'Espresso (portafiltro)', latte: 'Latte art', cafe: 'Cafetería artesanal', neural: 'Red neuronal', atom: 'Átomo', code: 'Código / interfaz', timeline: 'Línea de tiempo', callout: 'Tarjeta destacada', dream: 'Sueño y ondas', orbit: 'Órbita Tierra-Luna', moonfade: 'Luna desapareciendo', scale: 'Balanza de decisiones', steps: 'Escalera de pasos', film: 'Storyboard / película', bread: 'Pan de masa madre', coffee: 'Café', bars: 'Barras', line: 'Gráfico', cards: 'Tarjetas', bulb: 'Idea', clock: 'Reloj', star: 'Estrella', social: 'Redes', nodes: 'Nodos', dumbbell: 'Pesas', book: 'Libro', coin: 'Moneda', rocket: 'Cohete', tag: 'Oferta', flask: 'Ciencia', storefront: 'Local y ubicación', roadmap: 'Hoja de ruta / crecimiento', door: 'Puerta misteriosa', badge: 'Placa de policía', files: 'Expedientes' };
+export const ART_LABEL: Record<ArtId, string> = { ...BASE_LABEL, ...SCENE_LABEL };
+const BASE_DESC: Record<BaseArt, string> = {
   espresso: 'Portafiltro vertiendo espresso con gotas de crema y manómetro', latte: 'Taza con rosetta de leche y volutas de vapor', cafe: 'Barra de madera con bombillas Edison colgantes y taza humeante', coffee: 'Taza de café con vapor ascendente',
   neural: 'Red neuronal por capas con pulsos de datos', atom: 'Átomo con electrones orbitando', code: 'Ventana de código escribiéndose y gráfico', timeline: 'Línea de tiempo con hitos que aparecen', callout: 'Tarjeta con frase y subrayado resaltador',
   dream: 'Luna, estrellas, “zzz” y ondas cerebrales', orbit: 'La Tierra con la Luna en órbita y mareas', moonfade: 'La Luna desvaneciéndose de su órbita', scale: 'Balanza que sopesa dos opciones', steps: 'Escalera de pequeños pasos con progreso', film: 'Tira de película con fotogramas dibujados',
@@ -26,7 +30,10 @@ export const ART_DESC: Record<ArtId, string> = {
   storefront: 'Fachada con toldo y marcador de ubicación', roadmap: 'Tarjetas de hoja de ruta con crecimiento', door: 'Puerta entreabierta al final de un pasillo con luz', badge: 'Placa de policía con estrella', files: 'Carpetas de expedientes con sello',
   nodes: 'Nodos conectados con pulsos', dumbbell: 'Pesa con contador de repeticiones', book: 'Libro abierto pasando página', coin: 'Moneda girando con subida', rocket: 'Cohete despegando', tag: 'Etiqueta de precio oscilante', flask: 'Matraz con líquido y burbujas',
 };
+export const ART_DESC: Record<ArtId, string> = { ...BASE_DESC, ...SCENE_DESC };
 const KEYS: [ArtId, RegExp][] = [
+  ['wooden_cabin', /cabaña|cabana|cabin|refugio|caba[nñ]a de madera|casa de campo/i], ['fireplace_ashes', /chimenea|brasas|cenizas?|hogar\b|fogata|apagad[oa] el fuego/i], ['coat_rack', /perchero|abrigo|chaqueta colgad|colgador/i],
+  ['car_crash', /accidente|choque|siniestr|estrell|volc[oó]|coche (abandonad|destrozad)|veh[ií]culo/i], ['zombie_shadows', /zombi|zombie|sombras|infectad|no.?muert|monstruo|criatura|figuras en la niebla/i], ['police_station', /comisar[ií]a|r\.?p\.?d\.?\b|estaci[oó]n de polic/i], ['flashlight_beam', /linterna|a oscuras|oscuridad|haz de luz/i], ['umbrella_emblem', /umbrella|paraguas/i], ['retro_controller', /videojuego|mando|consola|arcade|gamer/i],
   ['storefront', /cafeter[ií]a|local\b|tienda f[ií]sica|ubicaci|abrir (un|una|mi)|apertura|barrio|fachada/i], ['roadmap', /hoja de ruta|roadmap|crecer|crecimiento del negocio|plan de negocio|modelo de negocio|fase\b|expandir/i], ['door', /puerta|pasillo|entrada|umbral|abri[oó] la/i], ['badge', /polic[ií]a|comisar[ií]a|agente|placa|rpd\b|detective/i], ['files', /expediente|archivo|informe|caso\b|investigaci[oó]n|evidencia/i],
   ['moonfade', /luna desapare|sin (la )?luna|si la luna/i], ['espresso', /espresso|portafiltro|extracci[oó]n|molienda/i], ['latte', /latte|rosetta|capuchino|leche espumada/i], ['cafe', /cafeter|barra de caf|tostador|caf[eé] de especialidad/i],
   ['neural', /red(es)? neuronal|neurona|deep learning|aprendizaje autom|machine learning|\bia\b|inteligencia artificial/i], ['atom', /[aá]tomo|part[ií]cula|electr[oó]n|cu[aá]ntic|mol[eé]cula/i], ['code', /c[oó]digo|program|software|algoritmo|desarroll|inform[aá]tic/i],
@@ -41,10 +48,17 @@ const KEYS: [ArtId, RegExp][] = [
   ['clock', /tiempo|hora|minuto|r[aá]pid|segundos|express|ex[pr]r?[eé]s|ya\b|cada d[ií]a/i], ['bars', /ventas|resultado|estad[ií]st|m[eé]trica|gr[aá]fic|crecimiento|kpi/i],
   ['bulb', /idea|innov|creativ|consejo|truco|tip\b|sab[ií]as/i], ['star', /calidad|premium|estrella|rese[nñ]a|valor|favorit|mejor|especialidad/i],
 ];
+const ART_ALIAS: Record<string, ArtId> = { police_badge: 'badge', clock_midnight: 'clock', coffee_shop: 'cafe', neural_nodes: 'nodes', growth_chart: 'bars', film_reel: 'film' };
+const FICTION_OK = new Set<string>([...SCENE_ART, 'door', 'badge', 'clock', 'moonfade', 'dream', 'orbit', 'timeline', 'book', 'star']);
+const BD_ART: Record<string, ArtId> = { cabin_interior: 'fireplace_ashes', forest_fog: 'wooden_cabin', city_night: 'police_station', highway_night: 'car_crash', mountain_storm: 'wooden_cabin', laboratory_tech: 'flashlight_beam', cozy_cafe: 'cafe' };
 const ROT: ArtId[] = ['bulb', 'callout', 'timeline', 'cards', 'star', 'steps', 'nodes', 'line'];
-export function pickArt(text: string, idx = 0, art?: string): ArtId {
-  if (art && ART_LABEL[art as ArtId]) return art as ArtId;
-  const hit = KEYS.find(([, r]) => r.test(text)); return hit ? hit[0] : ROT[idx % ROT.length];
+export function pickArt(text: string, idx = 0, art?: string, fiction = false, backdrop?: string): ArtId {
+  const al = art ? ART_ALIAS[art] ?? (art as ArtId) : undefined;
+  if (al && ART_LABEL[al] && (!fiction || FICTION_OK.has(al))) return al;
+  const hit = KEYS.find(([id, r]) => r.test(text) && (!fiction || FICTION_OK.has(id)));
+  if (hit) return hit[0];
+  if (fiction) return BD_ART[backdrop ?? ''] ?? (['flashlight_beam', 'zombie_shadows', 'wooden_cabin', 'fireplace_ashes'] as ArtId[])[idx % 4];
+  return ROT[idx % ROT.length];
 }
 
 // ------------------------------------------------------------------ Fondo multicapa
@@ -339,13 +353,13 @@ function horror(g: CanvasRenderingContext2D, w: number, h: number, t: number) {
 }
 
 // ------------------------------------------------------------------ Escena completa
-export interface MotionScene { title: string; sub?: string; text?: string; kw?: string; art?: string; pose?: string; prop?: string; cstyle?: string; characters?: import('./characters').CharacterDesign[] }
+export interface MotionScene { title: string; sub?: string; text?: string; kw?: string; art?: string; pose?: string; prop?: string; cstyle?: string; characters?: import('./characters').CharacterDesign[]; backdropType?: string; speechBubble?: string | null; fiction?: boolean; mood?: string }
 export interface MotionOpts { pal: Palette; idx: number; total: number }
 /** Dibuja un fotograma de la escena en el instante t (segundos desde el inicio de la escena). */
 export function drawMotionScene(g: CanvasRenderingContext2D, w: number, h: number, t: number, d: number, s: MotionScene, o: MotionOpts) {
-  const u = Math.min(w, h) / 1080, portrait = h >= w * 0.95, a = pickArt(`${s.title} ${s.text ?? ''} ${s.kw ?? ''}`, o.idx, s.art);
+  const u = Math.min(w, h) / 1080, portrait = h >= w * 0.95, txt = `${s.title} ${s.text ?? ''} ${s.kw ?? ''}`, bd = isBackdrop(s.backdropType) ? s.backdropType : inferBackdrop(txt, s.mood, o.idx), a = pickArt(txt, o.idx, s.art, !!s.fiction, bd);
   g.save(); const zoom = 1 + 0.05 * clamp(t / Math.max(d, 1)); g.translate(w / 2, h / 2); g.scale(zoom, zoom); g.translate(-w / 2, -h / 2); // Ken Burns suave
-  background(g, w, h, t, o.pal, o.idx * 2.1);
+  background(g, w, h, t, o.pal, o.idx * 2.1); drawBackdrop(g, w, h, t, bd, o.idx + 1); g.fillStyle = rgba(o.pal.acc, 0.07); g.fillRect(0, 0, w, h);
   if (o.pal.n === 'Niebla') horror(g, w, h, t);
   const defPose: Pose[] = ['explaining', 'surprised', 'intrigued', 'investigating', 'action'];
   const pose: Pose = isPose(s.pose) ? s.pose : defPose[o.idx % defPose.length];
@@ -357,16 +371,16 @@ export function drawMotionScene(g: CanvasRenderingContext2D, w: number, h: numbe
   // Cajas sin solape: personaje (columna izquierda), tarjeta/ilustración (derecha arriba) y objeto flotante (derecha abajo)
   const ax = portrait ? w * 0.76 : w * 0.86, ay = portrait ? h * 0.40 : h * 0.3;
   const propBox: [number, number, number] = portrait ? [w * 0.77, h * 0.585, Math.min(w * 0.3, h * 0.15)] : [w * 0.86, h * 0.68, Math.min(h * 0.3, w * 0.16)];
-  if (pose !== 'dialogue') { g.save(); g.globalAlpha = 0.95; g.translate(ax - side / 2, ay - side / 2); g.scale(sc, sc); g.lineCap = 'round'; art(g, a, t, o.pal); g.restore(); }
+  if (pose !== 'dialogue') { g.save(); g.lineCap = 'round'; if (isSceneArt(a)) { const s2 = side * (portrait ? 1.3 : 1.15); g.translate(ax - s2 / 2 - (portrait ? w * 0.04 : 0), ay - s2 / 2); g.scale(s2 / 200, s2 / 200); drawSceneArtFramed(g, a, t, Math.min(1, t / 0.6)); } else { g.globalAlpha = 0.95; g.translate(ax - side / 2, ay - side / 2); g.scale(sc, sc); art(g, a as BaseArt, t, o.pal); } g.restore(); }
   // personajes editoriales
   const CH = portrait ? Math.min(h * 0.48, w * 0.72) : h * 0.7, feet = portrait ? h * 0.73 : h * 0.92;
   if (pose === 'dialogue') {
     const CH2 = portrait ? Math.min(h * 0.4, w * 0.6) : h * 0.62, x1 = portrait ? w * 0.26 : w * 0.56, x2 = portrait ? w * 0.74 : w * 0.88, who = Math.sin(t * 1.3) > 0;
-    drawCharacter(g, x1, feet, CH2, t, 'dialogue', { pal: o.pal, speak: speak && who ? 1 : 0, prop: 'none', style: cst, design: s.characters?.[0], variant: o.idx, bubble: who ? BUBBLE.dialogue : null });
-    drawCharacter(g, x2, feet, CH2, t, 'dialogue', { pal: o.pal, speak: speak && !who ? 1 : 0, prop: 'none', style: cst === 'casual' ? 'hoodie' : 'casual', design: s.characters?.[1] ?? s.characters?.[0], variant: o.idx + 2, mirror: true, delay: 0.25, alt: true, bubble: !who ? '¡Cuéntame más!' : null });
+    drawCharacter(g, x1, feet, CH2, t, 'dialogue', { pal: o.pal, speak: speak && who ? 1 : 0, prop: 'none', style: cst, design: s.characters?.[0], variant: o.idx, bubble: who ? s.speechBubble ?? null : null });
+    drawCharacter(g, x2, feet, CH2, t, 'dialogue', { pal: o.pal, speak: speak && !who ? 1 : 0, prop: 'none', style: cst === 'casual' ? 'hoodie' : 'casual', design: s.characters?.[1] ?? s.characters?.[0], variant: o.idx + 2, mirror: true, delay: 0.25, alt: true, bubble: null });
     if (prop !== 'none') drawProp(g, prop, (x1 + x2) / 2, feet - CH2 * 0.62 + Math.sin(t * 2) * CH2 * 0.02, CH2 * 0.42, t, o.pal, false);
   } else {
-    drawCharacter(g, portrait ? w * 0.28 : w * 0.58, feet, CH, t, pose, { pal: o.pal, speak, prop, propAt: propBox, style: cst, design: s.characters?.[0], variant: o.idx, bubble: BUBBLE[pose], thought: pose === 'intrigued' });
+    drawCharacter(g, portrait ? w * 0.28 : w * 0.58, feet, CH, t, pose, { pal: o.pal, speak, prop, propAt: propBox, style: cst, design: s.characters?.[0], variant: o.idx, bubble: s.speechBubble ?? null, thought: pose === 'intrigued' });
   }
   const fs = (portrait ? 84 : 72) * u * (s.title.length > 34 ? 0.82 : 1);
   if (portrait) { const hh = headline(g, t, s.title, w / 2, w * 0.86, h * 0.11 + fs * 0.5, fs, o.pal, 'center'); pill(g, t, s.sub ?? '', w / 2, h * 0.11 + fs * 0.5 + hh + fs * 0.45, 34 * u, 0.6, w * 0.8); }
@@ -389,7 +403,7 @@ export function motionTransition(g: CanvasRenderingContext2D, w: number, h: numb
     g.save(); g.translate(w * (1 - e), 0); g.shadowColor = 'rgba(0,0,0,0.5)'; g.shadowBlur = 40; g.beginPath(); g.rect(0, 0, w, h); g.clip(); drawB(); g.restore();
   } else if (kind === 'wipe') {
     drawA(); const x = w * (1 - e); g.save(); g.beginPath(); g.moveTo(x + w * 0.06, 0); g.lineTo(w, 0); g.lineTo(w, h); g.lineTo(x - w * 0.06, h); g.closePath(); g.clip(); drawB(); g.restore();
-    g.save(); g.fillStyle = acc; g.globalAlpha = 0.9 * (1 - Math.abs(e - 0.5) * 2 * 0.2); g.beginPath(); g.moveTo(x + w * 0.06, 0); g.lineTo(x + w * 0.1, 0); g.lineTo(x - w * 0.02, h); g.lineTo(x - w * 0.06, h); g.closePath(); g.fill(); g.restore();
+    void acc;
   } else { drawA(); g.save(); g.globalAlpha = e; drawB(); g.restore(); }
 }
 

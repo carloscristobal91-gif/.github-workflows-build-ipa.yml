@@ -46,6 +46,14 @@ export function offlineContinuation(part: number, summary: string, state: string
     [`Y entonces, justo cuando todo parecía resuelto, aparece algo que nadie esperaba.`, 'Algo inesperado', 'Tensión', 'badge'],
     [`¿Qué ocultaba realmente todo esto? La respuesta llegará en la parte ${part + 1}.`, `Continuará...`, `Parte ${part + 1}`, 'clock'],
   ];
-  return T.map(([text, title, sub, art], i) => ({ id: id(), text, title, sub, cat: (i === 0 ? 'intro' : 'text') as MScene['cat'], art, pose: (['investigating', 'surprised', 'action', 'intrigued', 'dialogue'] as const)[i], vocalDirection: defaultVocal(mood, i), characters: roster }));
+  return T.map(([text, title, sub, art], i) => ({ id: id(), text, title, sub, cat: (i === 0 ? 'intro' : 'text') as MScene['cat'], art, pose: (['investigating', 'surprised', 'action', 'intrigued', 'dialogue'] as const)[i], vocalDirection: defaultVocal(mood, i), characters: roster, speechBubble: bubbleFor(text, undefined, i) }));
 }
 export { isMood };
+
+/** Reacción corta propia de la escena (respaldo offline). Devuelve null si no hace falta globo. */
+export function bubbleFor(text: string, pose?: string, i = 0): string | null {
+  const t = text.toLowerCase();
+  const R: [RegExp, string][] = [[/puerta/, '¿Quién anda ahí?'], [/coche|choque|accidente/, '¡Cuidado, frente al coche!'], [/niebla|bosque/, 'No veo nada...'], [/zombi|zombie|sombra|criatura/, '¡No se acerquen!'], [/chimenea|ceniza|brasas/, 'Alguien estuvo aquí...'], [/abrigo|perchero/, '¿De quién es esto?'], [/radio|se[nñ]al|tel[eé]fono/, '¡Sin señal!'], [/comisar|polic|r\.?p\.?d/, '¡Está desierta!'], [/linterna|oscur/, 'Qué silencio...'], [/cabaña|cabana/, '¿Hay alguien?'], [/\?/, 'Mmm... ¿y ahora?']];
+  const hit = R.find(([r]) => r.test(t)); if (hit) return hit[1];
+  return pose === 'surprised' ? '¡No puede ser!' : i % 2 ? null : null;
+}

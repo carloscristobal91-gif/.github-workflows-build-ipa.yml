@@ -49,7 +49,7 @@ export interface CharOpts { pal: Palette; speak: number; prop: Prop; style?: Cha
 export function drawCharacter(g: CanvasRenderingContext2D, cx: number, feetY: number, H: number, t: number, pose: Pose, o: CharOpts) {
   const tt = t - (o.delay ?? 0); if (tt < 0) return;
   const dz = o.design; const sx = o.mirror ? -1 : 1, rig = RIG[pose], style: CharStyle = dz ? OUTFIT_BASE[dz.outfitType] : o.style ?? 'casual', v = o.variant ?? 0;
-  const k = spring(clamp(tt / 0.9));
+  const k = 1; // la pose final está activa desde el primer fotograma (sin reinicio a brazos caídos en transiciones)
   const rest: Rig = { ...rig, ra: [0.12, 0.1], la: [-0.12, -0.1], rl: [0.07, 0], ll: [-0.07, 0], lean: 0, tilt: 0, brow: 0, browL: 0, eyes: 1, mouth: 'smile' };
   const m = (a: [number, number], b: [number, number]): [number, number] => [L(a[0], b[0], k), L(a[1], b[1], k)];
   let ra = m(rest.ra, rig.ra), la = m(rest.la, rig.la); const rl = m(rest.rl, rig.rl), ll = m(rest.ll, rig.ll);
@@ -175,8 +175,8 @@ function confetti(g: CanvasRenderingContext2D, x: number, y: number, H: number, 
 /** Bocadillo de diálogo o de pensamiento que aparece con muelle y flota. */
 export function bubble(g: CanvasRenderingContext2D, x: number, y: number, H: number, t: number, text: string, pal: Palette, thought: boolean, sx = 1, talking = false) {
   const k = spring(clamp((t - 0.5) / 0.6)); if (k <= 0.01) return;
-  const fs = H * 0.085, bob = Math.sin(t * 2.2) * H * 0.012;
-  g.save(); g.font = `800 ${fs}px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`; const tw = g.measureText(text).width, bw = tw + fs * 1.1, bh = fs * 1.7;
+  let fs = H * 0.085; const bob = Math.sin(t * 2.2) * H * 0.012;
+  g.save(); g.font = `800 ${fs}px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`; { const w0 = g.measureText(text).width, maxW = H * 0.8; if (w0 > maxW) { fs *= maxW / w0; g.font = `800 ${fs}px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif`; } } const tw = g.measureText(text).width, bw = tw + fs * 1.1, bh = fs * 1.7;
   const cw = g.canvas?.width ?? 1e5, bx = clamp(x + sx * (H * 0.06) - (sx < 0 ? bw : 0), 8, Math.max(8, cw - bw - 8)), by = y - bh - H * 0.06 + bob;
   g.translate(bx + bw / 2, by + bh); g.scale(k, k); g.translate(-(bx + bw / 2), -(by + bh));
   g.fillStyle = '#ffffff'; g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 2; g.shadowColor = 'rgba(0,0,0,0.35)'; g.shadowBlur = H * 0.05;

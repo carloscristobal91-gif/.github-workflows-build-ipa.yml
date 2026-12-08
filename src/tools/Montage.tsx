@@ -10,7 +10,8 @@ import { drawBlock } from '../lib/blockRender';
 import { drawMotionScene, motionTransition, transFor, ART_LABEL, ART_DESC, pickArt } from '../lib/motion';
 import { exportDeterministicMp4, canEncodeMp4 } from '../video/deterministicMp4Exporter';
 import { themeForMood, THEMES, THEME_LABEL, previewTheme, type Mood, type MusicTheme } from '../audio/thematicMusicEngine';
-import { moodFor, defaultCharacters, defaultVocal, offlineContinuation, rosterText, isMood } from '../lib/story';
+import { inferBackdrop, isBackdrop } from '../lib/backdrops';
+import { bubbleFor, moodFor, defaultCharacters, defaultVocal, offlineContinuation, rosterText, isMood } from '../lib/story';
 import { normChar, type CharacterDesign } from '../lib/characters';
 import { sanitizeNarration } from '../lib/text';
 import { buildMix, decode, type VoiceClip } from '../lib/audio';
@@ -116,7 +117,7 @@ export default function Montage({ active }: { active: boolean }) {
   const curPal = () => { const pi = getProject().style.pal; return PALETTES[pi >= 0 && pi < PALETTES.length ? pi : palIdx()]; };
   /** Motion graphics vectoriales locales (fondo animado + ilustración + tipografía cinética) */
   const fallbackFrame = (g: CanvasRenderingContext2D, i: number, lt: number, d: number) => {
-    const s = S.current.scenes[i]; drawMotionScene(g, w, h, lt, d, { title: s.title || s.text.split(/\s+/).slice(0, 5).join(' '), sub: s.sub, text: s.text, kw: s.kw, art: s.art, pose: s.pose, prop: s.prop, cstyle: s.cstyle, characters: s.characters }, { pal: curPal(), idx: i, total: S.current.scenes.length });
+    const s = S.current.scenes[i]; drawMotionScene(g, w, h, lt, d, { title: s.title || s.text.split(/\s+/).slice(0, 5).join(' '), sub: s.sub, text: s.text, kw: s.kw, art: s.art, pose: s.pose, prop: s.prop, cstyle: s.cstyle, characters: s.characters, backdropType: s.backdropType, speechBubble: s.speechBubble ?? null, fiction: ['historia', 'ficcion'].includes(getProject().concept.focus ?? '') || ['horror_suspense', 'mystery_lore'].includes(getProject().concept.mood), mood: getProject().concept.mood }, { pal: curPal(), idx: i, total: S.current.scenes.length });
   };
 
   // Composición de un fotograma: metraje real + Ken Burns + transición + grading + subtítulos CapCut
@@ -177,7 +178,7 @@ export default function Montage({ active }: { active: boolean }) {
           sc = arr.slice(0, 8).map((x: any, i: number) => ({ id: Math.random().toString(36).slice(2), text: String(x.narration ?? x.narracion ?? ''), title: String(x.title ?? x.titulo ?? ''), sub: String(x.sub ?? ''), cat: (i === 0 ? 'intro' : 'text') as CatId, art: ART_LABEL[x.art as keyof typeof ART_LABEL] ? String(x.art) : undefined, pose: isPose(x.characterPose) ? x.characterPose : undefined, prop: isProp(x.sceneProp) ? x.sceneProp : undefined, cstyle: isStyle(x.characterStyle) ? x.characterStyle : undefined, kw: x.keywords ? String(x.keywords) : undefined }));
           cat = String(r.category ?? ''); tone = String(r.tone ?? ''); if (!cont && isMood(r.mood)) mood = r.mood; summary = String(r.summary ?? ''); plot = String(r.plotState ?? '');
           if (Array.isArray(r.characters) && r.characters.length) roster = r.characters.slice(0, 3).map((c: any, k: number) => normChar(c, k)); else if (!roster.length) roster = defaultCharacters(text, mood);
-          sc.forEach((x, i) => { x.vocalDirection = String((arr[i] as any)?.vocalDirection ?? '') || defaultVocal(mood, i); x.characters = roster; });
+          sc.forEach((x, i) => { const ai: any = arr[i]; x.vocalDirection = String(ai?.vocalDirection ?? '') || defaultVocal(mood, i); x.characters = roster; x.backdropType = isBackdrop(ai?.backdropType) ? ai.backdropType : inferBackdrop(`${x.text} ${x.title}`, mood, i); x.speechBubble = ai && 'speechBubble' in ai ? (typeof ai.speechBubble === 'string' && ai.speechBubble.trim() && ai.speechBubble !== 'null' ? ai.speechBubble.trim().slice(0, 32) : null) : bubbleFor(x.text, x.pose, i); });
         } catch (e: any) {
           const ex = explainError(e, provName); const raw = String(e?.message ?? e);
           logAdd('error', 'montage', `Analizar idea · ${provName} falló: ${raw}`, provName);
@@ -187,7 +188,7 @@ export default function Montage({ active }: { active: boolean }) {
         }
       } else {
         const a = analyzeLocal(text, undefined, getProject().concept.focus ?? 'auto'); sc = a.scenes; cat = a.category; tone = a.tone; eng = a.engine; if (!cont) mood = moodFor(text, c0.focus ?? 'auto', cat); else sc = offlineContinuation(part, c0.summary || c0.analyzed, c0.storyState, c0.roster, mood);
-        if (!roster.length) roster = defaultCharacters(text, mood); sc.forEach((x, i) => { x.vocalDirection = x.vocalDirection || defaultVocal(mood, i); x.characters = roster; }); summary = summary || sc.map((x) => x.text).join(' ').slice(0, 220); plot = plot || sc[sc.length - 1]?.text || '';
+        if (!roster.length) roster = defaultCharacters(text, mood); sc.forEach((x, i) => { x.vocalDirection = x.vocalDirection || defaultVocal(mood, i); x.characters = roster; x.backdropType = x.backdropType || inferBackdrop(`${x.text} ${x.title}`, mood, i); if (x.speechBubble === undefined) x.speechBubble = bubbleFor(x.text, x.pose, i); }); summary = summary || sc.map((x) => x.text).join(' ').slice(0, 220); plot = plot || sc[sc.length - 1]?.text || '';
         if (!prov) { app.toast('Sin clave de IA: uso el generador offline de curiosidades'); logAdd('warn', 'montage', 'No hay clave de Gemini/OpenAI guardada en Ajustes: storyboard creado con el generador offline (curiosidades por tema)'); }
         else logAdd('info', 'montage', 'Generador offline elegido manualmente (hay clave de IA, pero esta vez no se usa)');
       }

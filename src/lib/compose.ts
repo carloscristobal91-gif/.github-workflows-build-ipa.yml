@@ -111,16 +111,16 @@ const FONT = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 export function popCaption(g: C, W: number, H: number, words: string[], active: number, pop: number, yFrac = 0.74, hi = '#FACC15') {
   if (!words.length) return;
   const base = Math.round(Math.min(W, H) * (W < H ? 0.085 : 0.075)); g.save(); g.textAlign = 'left'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.miterLimit = 2;
-  g.font = `900 ${base}px ${FONT}`; const sp = base * 0.36; const maxW = W * 0.86;
+  g.font = `900 ${base}px ${FONT}`; const sp = g.measureText(' ').width; const maxW = W * 0.86; words = words.map((w) => w.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const raw = words.map((w) => g.measureText(w.toUpperCase()).width);
-  const wd = raw.map((w, i) => (i === active ? w * 1.2 : w) + base * 0.08); // hueco reservado: la palabra activa crece (pop) y el contorno ocupa espacio, así nunca se pegan
+  const wd = raw.map((w) => w); // hueco reservado: la palabra activa crece (pop) y el contorno ocupa espacio, así nunca se pegan
   const lines: number[][] = [[]]; let lw = 0;
   wd.forEach((w, i) => { if (lw + w > maxW && lines[lines.length - 1].length) { lines.push([]); lw = 0; } lines[lines.length - 1].push(i); lw += w + sp; });
   const lh = base * 1.22; const y0 = H * yFrac - ((lines.length - 1) * lh) / 2;
   lines.forEach((ln, li) => {
     const tw = ln.reduce((a, i) => a + wd[i], 0) + sp * (ln.length - 1); let x = (W - tw) / 2; const y = y0 + li * lh;
     ln.forEach((i) => {
-      const isA = i === active; const sc = isA ? 1 + 0.16 * Math.sin(clamp(pop) * Math.PI * 0.9 + 0.2) : 1; const txt = words[i].toUpperCase(); const cx = x + wd[i] / 2; const tx = cx - raw[i] / 2;
+      const isA = i === active; const sc = isA ? 1 + 0.1 * Math.sin(clamp(pop) * Math.PI * 0.9 + 0.2) : 1; const txt = words[i].toUpperCase(); const cx = x + wd[i] / 2; const tx = cx - raw[i] / 2;
       g.save(); g.translate(cx, y); g.scale(sc, sc); g.translate(-cx, -y);
       g.shadowColor = 'rgba(0,0,0,.65)'; g.shadowBlur = base * 0.18; g.shadowOffsetY = base * 0.07;
       g.lineWidth = base * 0.2; g.strokeStyle = '#000'; g.strokeText(txt, tx, y); g.shadowColor = 'transparent';
@@ -132,7 +132,7 @@ export function popCaption(g: C, W: number, H: number, words: string[], active: 
 /** Calcula, para un instante lt de una escena de duración d, el grupo de palabras visible y la palabra activa (temporizado por longitud de palabra). */
 /** Resalta palabra a palabra según la proporción real de la locución (tiempo transcurrido / duración de voz) ponderada por longitud de palabra. */
 export function captionAt(text: string, lt: number, d: number, lead = 0.25, voiceDur?: number) {
-  const ws = text.split(/\s+/).filter(Boolean); if (!ws.length) return null;
+  const ws = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean); if (!ws.length) return null;
   const len = ws.map((w) => w.length + 1), tot = len.reduce((a, b) => a + b, 0); const span = Math.max(0.5, voiceDur && voiceDur > 0.2 ? voiceDur : d - lead - 0.45);
   let acc = 0; const starts = len.map((l) => { const s = acc; acc += l; return lead + (s / tot) * span; });
   let ai = 0; for (let i = 0; i < ws.length; i++) if (lt >= starts[i]) ai = i;
