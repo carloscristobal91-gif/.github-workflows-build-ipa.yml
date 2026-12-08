@@ -46,7 +46,8 @@ async function viaFFmpeg(tool: ToolDef, item: VideoItem, p: Record<string, any>,
   switch (tool.special) {
     case 'silence': {
       ctx.onLog('Analizando volumen con WebAudio…');
-      const { segs, duration } = await speechSegments(item.blob, +p.db, +p.min);
+      if (!hasAudio) throw new Error('Este clip no tiene pista de audio: no hay silencios que detectar');
+      const { segs, duration } = await speechSegments(item.blob, +p.db, +p.min).catch(() => { throw new Error('No se pudo decodificar el audio del clip'); });
       if (!segs.length) throw new Error('No se detectó voz con ese umbral');
       if (segs.length === 1 && segs[0][0] < 0.15 && duration - segs[0][1] < 0.15) throw new Error('No hay silencios que quitar');
       ctx.onLog(`${segs.length} tramos con voz · se eliminan ${(duration - segs.reduce((a, s) => a + s[1] - s[0], 0)).toFixed(1)} s`);
@@ -82,6 +83,7 @@ async function viaFFmpeg(tool: ToolDef, item: VideoItem, p: Record<string, any>,
       return exec([...F, { name: 't.png', data: png }], ['-i', inName, '-i', 't.png', '-filter_complex', `[0:v][1:v]overlay=${x}:${y}`, '-map', '0:a?', ...ENC_V_ONLY, '-c:a', 'copy', outName]);
     }
     default: {
+      if (!hasAudio && tool.cat === 'Audio' && tool.id !== 'mute') throw new Error('Este clip no tiene pista de audio (los vídeos de Hyperframes/Animate/3D se graban sin sonido; usa uno de Open Montage o súbelo del móvil)');
       const args = tool.build!(bc); return exec(F, args);
     }
   }
