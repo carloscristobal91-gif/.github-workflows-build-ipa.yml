@@ -76,7 +76,7 @@ export default function ReviewModal() {
           </div>
         ) : (
           <div className="space-y-2">
-            {review.source === 'montage' && (getProject().concept.scope === 'chapters' || getProject().concept.focus === 'historia' || getProject().concept.focus === 'ficcion') && <Btn variant="soft" className="w-full min-h-[52px]" onClick={() => window.dispatchEvent(new Event('avs:continue-story'))}>➕ Continuar Parte {(getProject().concept.part || 1) + 1} (Siguiente capítulo)</Btn>}
+            {review.source === 'montage' && getProject().concept.scope === 'chapters' && <Btn variant="soft" className="w-full min-h-[52px]" onClick={() => window.dispatchEvent(new Event('avs:continue-story'))}>➕ Continuar Parte {(getProject().concept.part || 1) + 1} (Siguiente capítulo)</Btn>}
             <Btn variant="hot" className="w-full min-h-[56px] text-base" onClick={save} disabled={busy}>{busy ? <Loader2 className="animate-spin" size={19} /> : <Save size={19} />} Guardar en galería</Btn>
             <Btn variant="soft" className="w-full min-h-[52px]" onClick={share} disabled={busy}><Share2 size={18} /> Compartir vídeo</Btn>
             {isVideo && review.source !== 'montage' && <Btn variant="soft" className="w-full min-h-[52px]" onClick={() => { const it = review; closeReview(); window.dispatchEvent(new CustomEvent('avs:use-in-montage', { detail: it })); }}><Film size={18} /> Usar en Montage</Btn>}

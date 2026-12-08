@@ -36,6 +36,7 @@ import { FOCUS_LABEL, FOCUS_HINT, FOCUS_PAL } from '../lib/intents';
 import { POSES, PROPS, STYLES, POSE_LABEL, PROP_LABEL, STYLE_LABEL, isPose, isProp, isStyle } from '../lib/characters';
 import { startDictation, dictationSupported } from '../lib/nativeSpeech';
 import { ENG_LABEL, engineChain, fetchClip, pool, type Eng } from '../lib/footage';
+import { drawPollCard } from '../lib/poll';
 import { GRADES, captionAt, drawCover, finish, kenBurns, loadVisual, popCaption, ratioOf, transition, type GradeId, type Visual } from '../lib/compose';
 import { hasAIVideo, setSettings } from '../lib/settings';
 
@@ -142,6 +143,7 @@ export default function Montage({ active }: { active: boolean }) {
     if (vis[i] || vis.some(Boolean)) finish(g, w, h, grade, frameNo.current);
     const s = sc[i];
     if (S.current.captions && s.text && !(i > 0 && lt < 0.15)) { const vd = pipe.current.clips?.[i]?.duration; const c = captionAt(sanitizeNarration(s.text), lt, d, 0.25, vd); if (c) popCaption(g, w, h, c.words, c.active, c.pop); }
+    { const pj = getProject().concept; const op = (pj.options ?? []).filter((x) => x.trim()); if (pj.scope === 'chapters' && op.length >= 2 && i === sc.length - 1) drawPollCard(g, w, h, lt, d, op, curPal().acc); }
     if (!vis[i] && s.cat !== 'subs' && false) void 0;
     const fi = Math.min(t / 0.35, 1), fo = Math.min((durs.reduce((a, b) => a + b, 0) - t) / 0.45, 1); const f = Math.min(fi, fo);
     if (f < 1) { g.save(); g.globalAlpha = 1 - Math.max(0, f); g.fillStyle = '#000'; g.fillRect(0, 0, w, h); g.restore(); }
@@ -161,23 +163,54 @@ export default function Montage({ active }: { active: boolean }) {
 
   // ---------- Fase 1: guion
   /** ETAPA 1 · Analizar idea: propone un storyboard editable. No renderiza ni guarda nada. */
-  const continueStory = () => genScript(S.current.idea || idea, true).then(() => { setUi(1); app.toast(`Parte ${getProject().concept.part} lista para revisar`); }).catch((e) => app.toast('❌ ' + String(e.message).slice(0, 80)));
-  useEffect(() => { const h = () => { app.closeReview(); continueStory(); }; window.addEventListener('avs:continue-story', h); return () => window.removeEventListener('avs:continue-story', h); }); // eslint-disable-line
-  const genScript = async (text = idea, cont = false): Promise<string> => {
+  const [pick, setPick] = useState(false); const [custom, setCustom] = useState('');
+  const askNext = () => { setCustom(''); setPick(true); };
+  const continueStory = (chosen = '') => genScript(S.current.idea || idea, true, chosen).then(() => { setUi(1); app.toast(`Parte ${getProject().concept.part} lista para revisar`); }).catch((e) => app.toast('❌ ' + String(e.message).slice(0, 80)));
+  useEffect(() => { const h = () => { app.closeReview(); askNext(); }; window.addEventListener('avs:continue-story', h); return () => window.removeEventListener('avs:continue-story', h); }); // eslint-disable-line
+  const who0 = (r: CharacterDesign[]) => r[0]?.name ?? 'el protagonista';
+  /** Normaliza el arco: completo = cierre definitivo sin «continuará»; por partes = gancho con las opciones del usuario en la escena final. */
+  const finishArc = (sc: MScene[], scope: 'full' | 'chapters', opts: string[], mood: Mood, chosen: string, part: number, who: string): MScene[] => {
+    const o = (opts ?? []).map((x) => x.trim()).filter(Boolean).slice(0, 3); const out = sc.map((x) => ({ ...x })); const last = out[out.length - 1]; if (!last) return out;
+    const CONT = /contin[uú]ar[aá]|continuar[aá]\.{0,3}|pr[oó]xima parte|siguiente parte|parte \d+ (llega|pronto)|cliffhanger/i;
+    if (scope === 'full') {
+      out.forEach((x) => { x.text = x.text.replace(CONT, '').replace(/\s{2,}/g, ' ').trim(); x.title = CONT.test(x.title) ? 'Final' : x.title; x.sub = CONT.test(x.sub) ? 'Desenlace' : x.sub; });
+      if (/\?\s*$/.test(last.text.trim()) && out.length < 8) out.push({ id: Math.random().toString(36).slice(2), text: `Y así termina todo: ${who} cierra esta historia, con lo aprendido y sin cabos sueltos.`, title: 'El final', sub: 'Desenlace', cat: 'text' as CatId, pose: 'explaining', characters: last.characters, backdropType: last.backdropType, vocalDirection: defaultVocal(mood, 4), speechBubble: null });
+    } else {
+      const ab = o.length ? o : ['', ''].map((_, i) => `Opción ${'AB'[i]}`); const letters = ab.map((_, i) => 'ABC'[i]).join(' o ');
+      if (!/comenta/i.test(last.text)) last.text = `${last.text.replace(/[.!…]+\s*$/, '')}. ${o.length ? ab.map((x, i) => `${'ABC'[i]}: ${x}`).join('. ') + '. ' : ''}¿Qué harías tú? Comenta ${letters}.`;
+      last.sub = 'Tú decides'; last.pose = last.pose ?? 'intrigued'; void part;
+    }
+    void chosen; return out;
+  };
+  const suggestOptions = async () => {
+    const c = getProject().concept; const base = (S.current.idea || idea).trim(); if (!base) { app.toast('Escribe primero tu idea'); return; }
+    const FOC: Record<string, string[]> = { ficcion: ['Entrar a investigar', 'Huir y pedir ayuda'], historia: ['Confiar en el aliado', 'Seguir solo'], negocio: ['Invertir en publicidad', 'Mejorar el producto'], explicativo: ['Ver un ejemplo práctico', 'Profundizar en la teoría'], curiosidades: ['Más datos sorprendentes', 'Mitos y verdades'], reflexion: ['Cambiarlo hoy', 'Esperar y observar'] };
+    const off = FOC[c.focus ?? ''] ?? ['Opción A: seguir adelante', 'Opción B: tomar otro camino'];
+    if (!hasLLMKey()) { setOptions(off.concat([''])); app.toast('Sugerencias creadas (sin IA)'); return; }
+    setBusy('analizando');
+    try { const r = await llmJSON('Eres guionista de Reels interactivos. Devuelve SOLO JSON {"options":["…","…","…"]} con 2 o 3 opciones MUY breves (máx. 6 palabras, en español) para que la audiencia vote en comentarios qué pasa después. Deben ser contextuales al tema y claramente distintas entre sí.', `Tema: ${base}\nEnfoque: ${c.focus}\nResumen previo: ${c.summary || '-'}`, { temperature: 0.9 }); const a = (r.options ?? []).map((x: any) => String(x).slice(0, 60)).filter(Boolean).slice(0, 3); if (a.length < 2) throw new Error('sin opciones'); setOptions([...a, '', ''].slice(0, 3)); }
+    catch (e: any) { setOptions(off.concat([''])); app.toast('IA no disponible: opciones sugeridas offline'); logAdd('warn', 'montage', 'Sugerir opciones: ' + (e?.message ?? e)); } finally { setBusy(null); }
+  };
+  const setOptions = (o: string[]) => setPhase('concept', { options: [o[0] ?? '', o[1] ?? '', o[2] ?? ''] }, false);
+  const optionsPanel = P.concept.scope === 'chapters' && (<div className="rounded-2xl bg-ink-700 p-3 space-y-2"><Label>Opciones interactivas para la audiencia (final del vídeo)</Label>
+    {[0, 1, 2].map((i) => <div key={i} className="flex items-center gap-2"><span className="w-8 h-8 rounded-full bg-brand/25 text-brand-soft text-sm font-bold grid place-items-center shrink-0">{'ABC'[i]}</span><input value={P.concept.options?.[i] ?? ''} onChange={(e) => setOptions(['0', '1', '2'].map((_, k) => (k === i ? e.target.value : P.concept.options?.[k] ?? '')))} maxLength={60} placeholder={i === 2 ? `Opción ${'ABC'[i]} (opcional)` : `Opción ${'ABC'[i]}`} aria-label={`Opción ${'ABC'[i]}`} className="flex-1 h-11 px-3 rounded-xl bg-ink-800 border border-white/10 outline-none focus:border-brand text-sm" /></div>)}
+    <Btn variant="soft" className="w-full !min-h-[44px] text-sm" onClick={suggestOptions} disabled={!!busy}>✨ Sugerir opciones con IA</Btn>
+    <p className="text-[11px] text-zinc-500">Se muestran como tarjeta de votación en la escena final y la narración invita a comentar la letra elegida.</p></div>);
+  const genScript = async (text = idea, cont = false, chosen = ''): Promise<string> => {
     if (!text.trim()) { app.toast('Escribe o dicta tu idea'); throw new Error('Falta la idea'); }
     setIdea(text); S.current.idea = text; setBusy('analizando'); setPh('script', { state: 'run', err: undefined, engine: undefined, detail: undefined });
     try {
-      let sc: MScene[]; let eng = 'Estructurador local'; let cat = ''; let tone = ''; setAiErr(null); const c0 = getProject().concept; const part = cont ? (c0.part || 1) + 1 : 1; let mood: Mood = moodFor(text, c0.focus ?? 'auto', c0.category); let roster: CharacterDesign[] = cont ? c0.roster : []; let summary = ''; let plot = '';
+      let sc: MScene[]; let eng = 'Estructurador local'; let cat = ''; let tone = ''; setAiErr(null); const c0 = getProject().concept; const part = cont ? (c0.part || 1) + 1 : 1; let mood: Mood = moodFor(text, c0.focus ?? 'auto', c0.category); let roster: CharacterDesign[] = cont ? c0.roster : []; let summary = ''; let plot = ''; let aiOpts: string[] = [];
       if (cont) mood = c0.mood;
       const prov = llmProviderNow();
       if (prov && !alt.current.script) {
         const provName = prov === 'gemini' ? 'Gemini' : 'OpenAI'; eng = provName;
         try {
           const arts = Object.keys(ART_LABEL).join('|'), poses = POSES.join('|'), styles = STYLES.join('|'), props = PROPS.filter((x) => x !== 'none').join('|');
-          const r = await llmJSON(orchestratorPrompt(getProject().concept.focus ?? 'auto', { arts, poses, styles, props, cont: cont ? { part, summary: c0.summary || c0.analyzed, state: c0.storyState || 'continúa la historia', roster: rosterText(c0.roster) } : undefined }), `PETICIÓN DEL USUARIO: ${text}` + (userContext() ? '\n' + userContext() : ''), { temperature: 0.9 });
+          const r = await llmJSON(orchestratorPrompt(getProject().concept.focus ?? 'auto', { arts, poses, styles, props, cont: cont ? { part, summary: c0.summary || c0.analyzed, state: c0.storyState || 'continúa la historia', roster: rosterText(c0.roster), chosen } : undefined, scope: c0.scope === 'chapters' ? 'chapters' : 'full', options: c0.scope === 'chapters' && !cont ? c0.options : undefined }), `PETICIÓN DEL USUARIO: ${text}` + (userContext() ? '\n' + userContext() : ''), { temperature: 0.9 });
           const arr = (r.scenes ?? r.escenas ?? r); if (!Array.isArray(arr) || !arr.length) throw new Error('La IA no devolvió escenas');
           sc = arr.slice(0, 8).map((x: any, i: number) => ({ id: Math.random().toString(36).slice(2), text: String(x.narration ?? x.narracion ?? ''), title: String(x.title ?? x.titulo ?? ''), sub: String(x.sub ?? ''), cat: (i === 0 ? 'intro' : 'text') as CatId, art: ART_LABEL[x.art as keyof typeof ART_LABEL] ? String(x.art) : undefined, pose: isPose(x.characterPose) ? x.characterPose : undefined, prop: isProp(x.sceneProp) ? x.sceneProp : undefined, cstyle: isStyle(x.characterStyle) ? x.characterStyle : undefined, kw: x.keywords ? String(x.keywords) : undefined }));
-          cat = String(r.category ?? ''); tone = String(r.tone ?? ''); if (!cont && isMood(r.mood)) mood = r.mood; summary = String(r.summary ?? ''); plot = String(r.plotState ?? '');
+          cat = String(r.category ?? ''); tone = String(r.tone ?? ''); if (!cont && isMood(r.mood)) mood = r.mood; summary = String(r.summary ?? ''); plot = String(r.plotState ?? ''); aiOpts = Array.isArray(r.options) ? r.options.map((x: any) => String(x).slice(0, 60)).filter(Boolean).slice(0, 3) : [];
           if (Array.isArray(r.characters) && r.characters.length) roster = r.characters.slice(0, 3).map((c: any, k: number) => normChar(c, k)); else if (!roster.length) roster = defaultCharacters(text, mood);
           sc.forEach((x, i) => { const ai: any = arr[i]; x.vocalDirection = String(ai?.vocalDirection ?? '') || defaultVocal(mood, i); x.characters = roster; x.backdropType = isBackdrop(ai?.backdropType) ? ai.backdropType : inferBackdrop(`${x.text} ${x.title}`, mood, i); x.speechBubble = ai && 'speechBubble' in ai ? (typeof ai.speechBubble === 'string' && ai.speechBubble.trim() && ai.speechBubble !== 'null' ? ai.speechBubble.trim().slice(0, 32) : null) : bubbleFor(x.text, x.pose, i); });
         } catch (e: any) {
@@ -188,12 +221,12 @@ export default function Montage({ active }: { active: boolean }) {
           app.toast('❌ ' + detail.slice(0, 90)); throw new Error(detail);
         }
       } else {
-        const a = analyzeLocal(text, undefined, getProject().concept.focus ?? 'auto'); sc = a.scenes; cat = a.category; tone = a.tone; eng = a.engine; if (!cont) mood = moodFor(text, c0.focus ?? 'auto', cat); else sc = offlineContinuation(part, c0.summary || c0.analyzed, c0.storyState, c0.roster, mood);
+        const a = analyzeLocal(text, undefined, getProject().concept.focus ?? 'auto'); sc = a.scenes; cat = a.category; tone = a.tone; eng = a.engine; if (!cont) mood = moodFor(text, c0.focus ?? 'auto', cat); else sc = offlineContinuation(part, c0.summary || c0.analyzed, c0.storyState, c0.roster, mood, chosen);
         if (!roster.length) roster = defaultCharacters(text, mood); sc.forEach((x, i) => { x.vocalDirection = x.vocalDirection || defaultVocal(mood, i); x.characters = roster; x.backdropType = x.backdropType || inferBackdrop(`${x.text} ${x.title}`, mood, i); if (x.speechBubble === undefined) x.speechBubble = bubbleFor(x.text, x.pose, i); }); summary = summary || sc.map((x) => x.text).join(' ').slice(0, 220); plot = plot || sc[sc.length - 1]?.text || '';
         if (!prov) { app.toast('Sin clave de IA: uso el generador offline de curiosidades'); logAdd('warn', 'montage', 'No hay clave de Gemini/OpenAI guardada en Ajustes: storyboard creado con el generador offline (curiosidades por tema)'); }
         else logAdd('info', 'montage', 'Generador offline elegido manualmente (hay clave de IA, pero esta vez no se usa)');
       }
-      setScenes(sc); S.current.scenes = sc; setResult(null); markDone('concept'); setPhase('concept', { category: cat, analyzed: text, mood, part, summary: summary || sc.map((x) => x.text).join(' ').slice(0, 220), storyState: plot || sc[sc.length - 1]?.text || '', roster, ...(tone ? { tone } : {}) }, false); setPhase('script', { topic: topicOf(text) }, false); markDone('script'); pipe.current = { ...pipe.current, blobs: {}, clips: null, durs: null, music: null };
+      let opts = cont ? [] : (c0.options ?? []).filter((x) => x.trim()); if (c0.scope === 'chapters' && opts.length < 2 && aiOpts.length >= 2) { opts = aiOpts; setOptions(aiOpts); } sc = finishArc(sc, c0.scope === 'chapters' ? 'chapters' : 'full', opts, mood, chosen, part, who0(roster)); setScenes(sc); S.current.scenes = sc; setResult(null); markDone('concept'); setPhase('concept', { category: cat, analyzed: text, mood, part, chosen: '', ...(cont ? { options: ['', '', ''] } : {}), summary: summary || sc.map((x) => x.text).join(' ').slice(0, 220), storyState: plot || sc[sc.length - 1]?.text || '', roster, ...(tone ? { tone } : {}) }, false); setPhase('script', { topic: topicOf(text) }, false); markDone('script'); pipe.current = { ...pipe.current, blobs: {}, clips: null, durs: null, music: null };
       setPh('script', { state: 'ok', engine: eng, detail: `${sc.length} escenas` }); logAdd('ok', 'montage', `Storyboard listo: ${sc.length} escenas (${eng}) · categoría ${cat || 'general'}`, eng);
       return `Storyboard de ${sc.length} escenas`;
     } finally { setBusy(null); }
@@ -426,6 +459,11 @@ export default function Montage({ active }: { active: boolean }) {
       <LiveCanvas active={active} width={w} height={h} setRef={setCv} />
       <div className="flex gap-2">{stepBtn(0, 'Idea')}{stepBtn(1, 'Escenas')}{stepBtn(2, 'Generar')}</div>
 
+      {pick && (<div role="dialog" aria-label="Elegir opción ganadora" className="fixed inset-0 z-[80] bg-black/70 grid place-items-end sm:place-items-center p-3"><div className="w-full max-w-md rounded-3xl bg-ink-800 p-4 space-y-3 border border-white/10">
+        <h3 className="text-base font-extrabold">¿Qué opción ganó la votación?</h3><p className="text-xs text-zinc-400">La Parte {(P.concept.part || 1) + 1} empezará directamente desde ese desenlace, con los mismos personajes, voz y música.</p>
+        {(P.concept.options ?? []).map((o, i) => o.trim() ? <Btn key={i} variant="soft" className="w-full !min-h-[48px] text-sm text-left" onClick={() => { setPick(false); continueStory(o.trim()); }}>Opción {'ABC'[i]} · {o}</Btn> : null)}
+        <input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="O escribe otra opción / giro propio" maxLength={120} className="w-full h-11 px-3 rounded-xl bg-ink-700 border border-white/10 outline-none focus:border-brand text-sm" />
+        <div className="grid grid-cols-2 gap-2"><Btn variant="ghost" onClick={() => setPick(false)}>Cancelar</Btn><Btn variant="hot" disabled={!custom.trim()} onClick={() => { setPick(false); continueStory(custom.trim()); }}>Usar mi opción</Btn></div></div></div>)}
       {ui === 0 && (
         <div className="space-y-4">
           <h2 className="text-lg font-extrabold">1 · Escribe o dicta tu idea <span className="text-zinc-400 font-semibold">(o elige un ejemplo)</span></h2>
@@ -440,7 +478,9 @@ export default function Montage({ active }: { active: boolean }) {
           <div><Label>Enfoque creativo <span className="text-zinc-500 normal-case font-normal">(opcional)</span></Label>
             <div className="flex gap-2 overflow-x-auto pb-1" role="radiogroup" aria-label="Enfoque creativo">{(Object.keys(FOCUS_LABEL) as Focus[]).map((f) => <Pill key={f} on={(P.concept.focus ?? 'auto') === f} onClick={() => setPhase('concept', { focus: f })}>{FOCUS_LABEL[f]}</Pill>)}</div>
             <p className="text-[11px] text-zinc-500 mt-1">{FOCUS_HINT[P.concept.focus ?? 'auto']}. Es solo una guía: puedes escribir cualquier cosa.</p></div>
-          {((P.concept.focus === 'historia' || P.concept.focus === 'ficcion') || /historia|lore|terror|ficci[oó]n|cuento|leyenda/i.test(idea)) && (<div><Label>Alcance de la historia</Label><div className="grid grid-cols-1 gap-2" role="radiogroup" aria-label="Alcance de la historia"><Pill on={P.concept.scope !== 'chapters'} onClick={() => setPhase('concept', { scope: 'full', part: 1 })}>📖 Historia completa (resumida)</Pill><Pill on={P.concept.scope === 'chapters'} onClick={() => setPhase('concept', { scope: 'chapters', part: 1 })}>🎬 Por capítulos (Parte 1, 2, 3...)</Pill></div></div>)}
+          <div><Label>Alcance del vídeo</Label><div className="grid grid-cols-1 gap-2" role="radiogroup" aria-label="Alcance del vídeo"><Pill on={P.concept.scope !== 'chapters'} onClick={() => setPhase('concept', { scope: 'full', part: 1 })}>📖 Completo (en un solo vídeo)</Pill><Pill on={P.concept.scope === 'chapters'} onClick={() => setPhase('concept', { scope: 'chapters', part: 1 })}>🎬 Por partes (Interactivo)</Pill></div>
+            <p className="text-[11px] text-zinc-500 mt-1">{P.concept.scope === 'chapters' ? 'Serie por partes: el final plantea una decisión y la audiencia vota en comentarios.' : 'Principio, desarrollo y final cerrados en este vídeo, sin «continuará». Puede usar hasta 8 escenas.'}</p></div>
+          {optionsPanel}
           <Btn variant="soft" className="w-full min-h-[52px]" onClick={() => app.setSamplesOpen(true)}><Sparkles size={18} /> Elegir un ejemplo</Btn>
           {noAI ? <Note><b>Sin clave de IA:</b> «Analizar idea» usará el generador offline de curiosidades (videojuegos, cine, ciencia, espacio, psicología, historia). Para un guion redactado por IA con datos reales de tu tema, pega tu clave de Gemini u OpenAI en Ajustes (⚙) y pulsa «Probar conexión IA».</Note> : <Note tone="sky"><b>IA activa:</b> «Analizar idea» llamará a {llmProviderNow() === 'gemini' ? `Gemini (${st.geminiModel})` : `OpenAI (${st.openaiModel})`}{st.mode !== 'cloud' ? ' aunque estés en modo Local' : ''}.</Note>}
           {aiErrCard}
@@ -466,7 +506,8 @@ export default function Montage({ active }: { active: boolean }) {
               <div className="text-xs text-zinc-400">{scenes.length} escenas · duración estimada ~{total.toFixed(0)} s</div>
               {aiErrCard}
               {aiBusyMsg}
-              {(P.concept.scope === 'chapters' || P.concept.focus === 'historia' || P.concept.focus === 'ficcion') && <Btn variant="hot" className="w-full !min-h-[52px]" onClick={() => continueStory()} disabled={!!busy || prog !== null}>{busy === 'analizando' ? <Loader2 className="animate-spin" size={17} /> : <Plus size={17} />} ➕ Continuar Parte {(P.concept.part || 1) + 1} (Siguiente capítulo)</Btn>}
+              {optionsPanel}
+              {P.concept.scope === 'chapters' && <Btn variant="hot" className="w-full !min-h-[52px]" onClick={() => askNext()} disabled={!!busy || prog !== null}>{busy === 'analizando' ? <Loader2 className="animate-spin" size={17} /> : <Plus size={17} />} ➕ Continuar Parte {(P.concept.part || 1) + 1} (Siguiente capítulo)</Btn>}
               {ideaChanged && <Note>Has cambiado la idea desde el análisis. Pulsa «Volver a analizar» para actualizar el storyboard (o ignora este aviso para mantenerlo).</Note>}
               <div className="grid grid-cols-2 gap-2"><Btn variant="soft" className="!min-h-[48px] text-xs" onClick={() => genScript().catch((e) => app.toast('❌ ' + String(e.message).slice(0, 80)))} disabled={!!busy}>{busy === 'analizando' ? <Loader2 className="animate-spin" size={16} /> : <RefreshCw size={15} />} Volver a analizar</Btn><Btn variant="ghost" className="!min-h-[48px] text-xs" onClick={() => { const a = analyzeLocal(idea, P.concept.category || 'general'); setScenes(a.scenes); S.current.scenes = a.scenes; setPhase('concept', { tone: a.tone, analyzed: idea }, false); app.toast('Estructura de «' + a.label + '» aplicada'); }} disabled={!!busy}>Usar estructura de esta categoría</Btn></div>
             </Card>

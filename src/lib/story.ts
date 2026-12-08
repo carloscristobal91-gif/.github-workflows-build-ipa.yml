@@ -36,11 +36,11 @@ export function defaultCharacters(text: string, mood: Mood): CharacterDesign[] {
 export const rosterText = (r: CharacterDesign[]) => JSON.stringify(r);
 
 /** Continuación offline de 5 escenas (sin IA): retoma el cliffhanger y mantiene el reparto. */
-export function offlineContinuation(part: number, summary: string, state: string, roster: CharacterDesign[], mood: Mood): MScene[] {
+export function offlineContinuation(part: number, summary: string, state: string, roster: CharacterDesign[], mood: Mood, chosen = ''): MScene[] {
   const who = roster[0]?.name ?? 'El protagonista', id = () => Math.random().toString(36).slice(2);
   const base = state || summary || 'lo que ocurrió antes';
   const T: [string, string, string, string][] = [
-    [`Parte ${part}. ${who} retoma justo donde lo dejamos: ${base.replace(/[.!?…]+$/, '')}.`, `Parte ${part}`, 'Continuamos', 'door'],
+    [chosen ? `Parte ${part}. La audiencia eligió: ${chosen.replace(/[.!?…]+$/, '')}. Y ${who} lo hace realidad ahora mismo.` : `Parte ${part}. ${who} retoma justo donde lo dejamos: ${base.replace(/[.!?…]+$/, '')}.`, `Parte ${part}`, 'Continuamos', 'door'],
     [`Pero nada es lo que parecía... una pista nueva cambia por completo el plan de ${who}.`, 'Una pista nueva', 'Giro', 'files'],
     [`${who} decide seguir adelante, aunque sabe que ya no hay vuelta atrás.`, 'Sin vuelta atrás', 'Decisión', 'roadmap'],
     [`Y entonces, justo cuando todo parecía resuelto, aparece algo que nadie esperaba.`, 'Algo inesperado', 'Tensión', 'badge'],
