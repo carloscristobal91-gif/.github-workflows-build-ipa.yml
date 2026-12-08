@@ -44,26 +44,26 @@ async function geminiCall(model: string, key: string, system: string, user: stri
   if (!text) throw new ApiError('empty', `Gemini no devolvió texto (${d.promptFeedback?.blockReason ? 'bloqueado: ' + d.promptFeedback.blockReason : d.candidates?.[0]?.finishReason ?? 'sin motivo'})`, undefined, 'Gemini');
   return text;
 }
-/** Llama a Gemini con resiliencia: ante 503/429 reintenta 2 veces (1,5 s y 3 s); si sigue saturado o el modelo da 404, pasa al siguiente de la cadena
- *  (gemini-3-flash → gemini-2.5-flash-lite). Solo si todos fallan lanza el último error con el HTTP exacto. */
+/** Llama a Gemini con resiliencia. Modelo principal (gemini-3.5-flash-lite): ante 503/429 reintenta hasta 3 veces (1,5 s, 3 s y 5 s). Si sigue saturado,
+ *  pasa SOLO a gemini-3.5-flash y gemini-3-flash. Un 404 de un modelo secundario se ignora (nunca llega al usuario); si todo falla, se muestra el error real del principal. */
 async function geminiFB(model: string, key: string, system: string, user: string, o: { temperature?: number; max?: number; json?: boolean; parts?: any[] } = {}): Promise<{ text: string; model: string }> {
-  const chain = [model, ...GEMINI_CHAIN.filter((m) => m !== model)]; let last: any;
+  const secondary = GEMINI_CHAIN.filter((m) => m !== model); const BACKOFF = [1500, 3000, 5000]; let primaryErr: any = null, lastReal: any = null;
   try {
-    for (let i = 0; i < chain.length; i++) {
-      const m = chain[i];
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try { const text = await geminiCall(m, key, system, user, o); return { text, model: m }; }
+    for (let i = 0; i < secondary.length + 1; i++) {
+      const m = i === 0 ? model : secondary[i - 1]; const retries = i === 0 ? 3 : 1;
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        try { return { text: await geminiCall(m, key, system, user, o), model: m }; }
         catch (e: any) {
-          last = e; const st = e?.status;
-          if ((st === 503 || st === 429) && attempt < 2) { const wait = attempt === 0 ? 1500 : 3000; setAiStatus(BUSY); logAdd('warn', 'ia', `Gemini ${m} · HTTP ${st}: reintento ${attempt + 1}/2 en ${wait / 1000} s`, 'Gemini'); await sleep(wait); continue; }
-          break; // 404, 503/429 agotados u otro error: probar el siguiente modelo (solo si es recuperable)
+          const st = e?.status; if (i === 0) primaryErr = e; else if (st !== 404) lastReal = e; // los 404 de modelos secundarios se descartan
+          if ((st === 503 || st === 429) && attempt < retries) { const wait = i === 0 ? BACKOFF[attempt] : 1500; setAiStatus(BUSY); logAdd('warn', 'ia', `Gemini ${m} · HTTP ${st}: reintento ${attempt + 1}/${retries} en ${wait / 1000} s`, 'Gemini'); await sleep(wait); continue; }
+          if (!(st === 404 || st === 503 || st === 429)) throw e; // clave inválida, petición mala… no se resuelve cambiando de modelo
+          break;
         }
       }
-      const st = last?.status; if (!(st === 404 || st === 503 || st === 429) || i === chain.length - 1) throw last;
-      logAdd('warn', 'ia', `Modelo ${m} no disponible (HTTP ${st}): pruebo con ${chain[i + 1]}`, 'Gemini'); setAiStatus(i === 0 && st !== 404 ? BUSY : null);
+      if (i < secondary.length) { logAdd('warn', 'ia', `Gemini ${m} no disponible: pruebo con ${secondary[i]}`, 'Gemini'); setAiStatus(BUSY); }
     }
   } finally { setAiStatus(null); }
-  throw last;
+  throw lastReal ?? primaryErr;
 }
 async function openaiCall(model: string, key: string, system: string, user: string, o: { temperature?: number; max?: number; json?: boolean } = {}): Promise<string> {
   let res: Response;
@@ -71,7 +71,7 @@ async function openaiCall(model: string, key: string, system: string, user: stri
   catch (e: any) { throw new ApiError('network', `OpenAI: sin conexión (${e?.message ?? e})`, undefined, 'OpenAI'); }
   const d = await j(res); return d.choices?.[0]?.message?.content ?? '';
 }
-/** LLM → JSON. Usa SIEMPRE la clave guardada en Ajustes (limpia de espacios). Gemini 3.5 Flash-Lite por defecto; si da 404 reintenta con gemini-3-flash. */
+/** LLM → JSON. Usa SIEMPRE la clave guardada en Ajustes (limpia de espacios). Gemini 3.5 Flash-Lite por defecto, con reintentos y respaldo solo en la familia 3.x. */
 export async function llmJSON(system: string, user: string, o: { temperature?: number } = {}): Promise<any> {
   const s = getSettings(); const prov = llmProviderNow(); let text = '';
   if (prov === 'gemini') {
@@ -177,7 +177,7 @@ export async function geminiTTS(text: string, voiceName = 'Kore', o: { delivery?
   const s = getSettings(); const key = s.geminiKey; if (!key) throw new ApiError('nokey', 'Gemini: falta la API Key en Ajustes', undefined, 'Gemini');
   const dir = o.delivery === 'calm' ? GEMINI_STYLE_CALM : GEMINI_STYLE_ES; // prefijo corto: menos latencia hasta el primer audio
   const prompt = `${dir}: ${text}`;
-  const chain = [s.geminiTtsModel, 'gemini-2.5-pro-preview-tts'].filter((m, i, a) => m && a.indexOf(m) === i); let last: any;
+  const chain = [s.geminiTtsModel].filter(Boolean); let last: any; // un solo modelo TTS: sin respaldos que puedan devolver 404 let last: any;
   for (let mi = 0; mi < chain.length; mi++) {
     const model = chain[mi];
     for (let at = 0; at < 3; at++) {

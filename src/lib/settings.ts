@@ -16,7 +16,7 @@ export const premadeVoiceOr = (id?: string) => (ELEVEN_PREMADE.find((v) => v.id 
 export const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const GEMINI_FALLBACK = 'gemini-3-flash';
 /** Cadena de respaldo cuando el modelo elegido está saturado (503/429 tras reintentos) o no existe (404). */
-export const GEMINI_CHAIN = [GEMINI_FALLBACK, 'gemini-2.5-flash-lite'];
+export const GEMINI_CHAIN = ['gemini-3.5-flash', GEMINI_FALLBACK]; // solo familia 3.x
 /** Voces expresivas de Gemini TTS (gratis con tu clave de Gemini). */
 export const GEMINI_VOICES = [
   { id: 'Puck', name: 'Puck', desc: 'Dinámica y juvenil' }, { id: 'Kore', name: 'Kore', desc: 'Cálida y narrativa' },
@@ -62,7 +62,7 @@ const DEFAULT: Settings = {
 };
 const normalize = (x: Settings): Settings => {
   const o = { ...x }; for (const k of KEY_FIELDS) o[k] = cleanKey(o[k]);
-  if (!o.geminiModel || /^gemini-(1\.5|2\.0|2\.5)-flash(-latest)?$/.test(o.geminiModel.trim())) o.geminiModel = GEMINI_MODEL; // modelos retirados para claves nuevas
+  if (!o.geminiModel || /^gemini-[12]\.\d+-flash(-lite)?(-latest)?$/.test(o.geminiModel.trim())) o.geminiModel = GEMINI_MODEL; // modelos retirados para claves nuevas
   if (!o.geminiTtsModel) o.geminiTtsModel = 'gemini-2.5-flash-preview-tts';
   o.geminiModel = o.geminiModel.trim(); o.openaiModel = (o.openaiModel || 'gpt-4o-mini').trim();
   return o;
