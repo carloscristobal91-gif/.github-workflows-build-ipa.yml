@@ -3,7 +3,7 @@ import type { MScene } from './project';
 import type { ArtId } from './motion';
 import { pickArt } from './motion';
 import { TRIVIA } from './trivia';
-import { businessPlan, detectFocus, fictionPlan, lorePlan, reflectionPlan, type IPlan } from './intents';
+import { fruitPlan, businessPlan, detectFocus, fictionPlan, lorePlan, reflectionPlan, type IPlan } from './intents';
 import type { Focus } from './project';
 import { styleFor, type Pose, type Prop } from './characters';
 
@@ -54,6 +54,7 @@ export function analyzeLocal(idea: string, forced?: string, focus: Focus = 'auto
     if (f === 'negocio') return fromPlan(businessPlan(t));
     if (f === 'historia') return fromPlan(lorePlan(idea));
     if (f === 'ficcion') return fromPlan(fictionPlan(t));
+    if (f === 'frutinovela') return fromPlan(fruitPlan(t));
     if (f === 'reflexion') return fromPlan(reflectionPlan(t));
     if (f === 'curiosidades') return analyzeCurated(idea);
     if (f === 'explicativo') return analyzeCats(idea);

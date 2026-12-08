@@ -216,7 +216,12 @@ function rrect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: 
 
 export type HairStyle = 'parted_bangs' | 'ponytail' | 'short_spiky' | 'long_wavy' | 'bald' | 'hooded';
 export type OutfitType = 'tactical_police_vest' | 'biker_jacket' | 'lab_coat' | 'suit' | 'hoodie' | 'medieval_armor' | 'casual';
-export interface CharacterDesign { name: string; role: 'primary' | 'secondary'; genderPresentation: string; skinTone: string; hairStyle: HairStyle; hairColor: string; outfitType: OutfitType; outfitPrimaryColor: string; outfitSecondaryColor: string; facialHair: 'none' | 'stubble' | 'beard'; glasses: boolean; heldProp: string }
+export interface CharacterDesign { name: string; role: 'primary' | 'secondary'; genderPresentation: string; skinTone: string; hairStyle: HairStyle; hairColor: string; outfitType: OutfitType; outfitPrimaryColor: string; outfitSecondaryColor: string; facialHair: 'none' | 'stubble' | 'beard'; glasses: boolean; heldProp: string; species?: FruitSpecies; characterName?: string; emotion?: FruitEmotion; accessories?: string[] }
+export type FruitSpecies = 'strawberry' | 'banana' | 'orange' | 'pineapple' | 'avocado' | 'lemon' | 'watermelon' | 'apple' | 'grape';
+export type FruitEmotion = 'crying_dramatic' | 'shocked_gasp' | 'jealous_glare' | 'smug_villain' | 'heartbroken' | 'passionate';
+export const FRUITS: FruitSpecies[] = ['strawberry', 'banana', 'orange', 'pineapple', 'avocado', 'lemon', 'watermelon', 'apple', 'grape'];
+export const EMOTIONS: FruitEmotion[] = ['crying_dramatic', 'shocked_gasp', 'jealous_glare', 'smug_villain', 'heartbroken', 'passionate'];
+export const ACCESSORIES = ['mustache', 'tiara', 'rose', 'sunglasses', 'bowtie', 'tears'];
 export const HAIR_STYLES: HairStyle[] = ['parted_bangs', 'ponytail', 'short_spiky', 'long_wavy', 'bald', 'hooded'];
 export const OUTFITS: OutfitType[] = ['tactical_police_vest', 'biker_jacket', 'lab_coat', 'suit', 'hoodie', 'medieval_armor', 'casual'];
 const hex = (x: any, d: string) => (typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x.trim()) ? x.trim() : d);
@@ -225,7 +230,7 @@ const SKINS: Record<string, string> = { light: '#f1c7a5', fair: '#f1c7a5', mediu
 export function normChar(c: any, i = 0): CharacterDesign {
   const pick = <T extends string>(v: any, list: readonly T[], d: T): T => (list.includes(v) ? v : d);
   const sk = String(c?.skinTone ?? '').toLowerCase();
-  return { name: String(c?.name || (i ? 'Secundario' : 'Protagonista')).slice(0, 30), role: c?.role === 'secondary' ? 'secondary' : i ? 'secondary' : 'primary', genderPresentation: String(c?.genderPresentation || 'neutral'), skinTone: /^#[0-9a-f]{6}$/i.test(sk) ? sk : SKINS[sk] ?? SKINS.medium, hairStyle: pick(c?.hairStyle, HAIR_STYLES, 'short_spiky'), hairColor: hex(c?.hairColor, '#3a2a1e'), outfitType: pick(c?.outfitType, OUTFITS, 'casual'), outfitPrimaryColor: hex(c?.outfitPrimaryColor, '#3b6fb6'), outfitSecondaryColor: hex(c?.outfitSecondaryColor, '#1f2937'), facialHair: pick(c?.facialHair, ['none', 'stubble', 'beard'] as const, 'none'), glasses: !!c?.glasses, heldProp: String(c?.heldProp || '') };
+  return { name: String(c?.name || (i ? 'Secundario' : 'Protagonista')).slice(0, 30), role: c?.role === 'secondary' ? 'secondary' : i ? 'secondary' : 'primary', genderPresentation: String(c?.genderPresentation || 'neutral'), skinTone: /^#[0-9a-f]{6}$/i.test(sk) ? sk : SKINS[sk] ?? SKINS.medium, hairStyle: pick(c?.hairStyle, HAIR_STYLES, 'short_spiky'), hairColor: hex(c?.hairColor, '#3a2a1e'), outfitType: pick(c?.outfitType, OUTFITS, 'casual'), outfitPrimaryColor: hex(c?.outfitPrimaryColor, '#3b6fb6'), outfitSecondaryColor: hex(c?.outfitSecondaryColor, '#1f2937'), facialHair: pick(c?.facialHair, ['none', 'stubble', 'beard'] as const, 'none'), glasses: !!c?.glasses, heldProp: String(c?.heldProp || ''), ...(FRUITS.includes(c?.species) ? { species: c.species as FruitSpecies, characterName: String(c?.characterName || c?.name || '').slice(0, 30), emotion: EMOTIONS.includes(c?.emotion) ? c.emotion : 'passionate', accessories: Array.isArray(c?.accessories) ? c.accessories.filter((a: any) => ACCESSORIES.includes(a)) : [] } : {}) };
 }
 
 export const OUTFIT_BASE: Record<OutfitType, CharStyle> = { tactical_police_vest: 'tactical', biker_jacket: 'casual', lab_coat: 'labcoat', suit: 'trench', hoodie: 'hoodie', medieval_armor: 'tactical', casual: 'casual' };

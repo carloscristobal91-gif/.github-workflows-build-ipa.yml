@@ -7,13 +7,13 @@ import type { CatId } from './blocks';
 import type { Aspect } from '../types';
 
 /** Enfoque creativo opcional (guía, nunca restricción). */
-export type Focus = 'auto' | 'negocio' | 'historia' | 'ficcion' | 'explicativo' | 'curiosidades' | 'reflexion';
+export type Focus = 'auto' | 'negocio' | 'historia' | 'ficcion' | 'explicativo' | 'curiosidades' | 'reflexion' | 'frutinovela';
 export type PhaseId = 'concept' | 'script' | 'style' | 'generate' | 'export';
 export const PHASES: { id: PhaseId; label: string; short: string }[] = [
   { id: 'concept', label: 'Concepto', short: 'Idea' }, { id: 'script', label: 'Guion y escenas', short: 'Guion' }, { id: 'style', label: 'Estilo, voz y música', short: 'Estilo' },
   { id: 'generate', label: 'Generación y vista previa', short: 'Generar' }, { id: 'export', label: 'Exportación', short: 'Exportar' },
 ];
-export interface MScene { id: string; text: string; title: string; sub: string; cat: CatId; visual?: string; kw?: string; art?: string; pose?: string; prop?: string; cstyle?: string; vocalDirection?: string; backdropType?: string; cartela?: string; speechBubble?: string | null; characters?: CharacterDesign[] }
+export interface MScene { id: string; text: string; title: string; sub: string; cat: CatId; visual?: string; kw?: string; art?: string; pose?: string; prop?: string; cstyle?: string; vocalDirection?: string; backdropType?: string; cartela?: string; emotion?: string; speechBubble?: string | null; characters?: CharacterDesign[] }
 export interface Suggestion { text: string; at: number; source: 'chip' | 'user' }
 interface Meta { rev: number; basedOn: number; done: boolean; suggestions: Suggestion[] }
 export interface Project {

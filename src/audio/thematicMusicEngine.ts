@@ -1,11 +1,11 @@
 // Sintetizador procedural de música de fondo (Web Audio API, sin dependencias). Programa TODAS las notas por adelantado, de forma determinista,
 // así funciona igual con AudioContext (vista previa/directo) y con OfflineAudioContext (exportación MP4 determinista).
-export type Mood = 'horror_suspense' | 'mystery_lore' | 'epic_action' | 'tech_explainer' | 'warm_inspiring' | 'upbeat_trivia';
-export type MusicTheme = 'horror_suspense' | 'mystery_lore' | 'epic_action' | 'tech_explainer' | 'warm_inspiring';
-export const MOODS: Mood[] = ['horror_suspense', 'mystery_lore', 'epic_action', 'tech_explainer', 'warm_inspiring', 'upbeat_trivia'];
-export const THEMES: MusicTheme[] = ['horror_suspense', 'mystery_lore', 'epic_action', 'tech_explainer', 'warm_inspiring'];
-export const THEME_LABEL: Record<MusicTheme, string> = { horror_suspense: 'Terror / suspense', mystery_lore: 'Misterio / historia', epic_action: 'Épica / acción', tech_explainer: 'Tecnología / ciencia', warm_inspiring: 'Cálida / inspiradora' };
-export const MOOD_LABEL: Record<Mood, string> = { horror_suspense: 'Terror y suspense', mystery_lore: 'Misterio y lore', epic_action: 'Acción épica', warm_inspiring: 'Cálido e inspirador', upbeat_trivia: 'Ágil y curioso', tech_explainer: 'Tecnología y ciencia' };
+export type Mood = 'telenovela_drama' | 'horror_suspense' | 'mystery_lore' | 'epic_action' | 'tech_explainer' | 'warm_inspiring' | 'upbeat_trivia';
+export type MusicTheme = 'telenovela_drama' | 'horror_suspense' | 'mystery_lore' | 'epic_action' | 'tech_explainer' | 'warm_inspiring';
+export const MOODS: Mood[] = ['telenovela_drama', 'horror_suspense', 'mystery_lore', 'epic_action', 'tech_explainer', 'warm_inspiring', 'upbeat_trivia'];
+export const THEMES: MusicTheme[] = ['telenovela_drama', 'horror_suspense', 'mystery_lore', 'epic_action', 'tech_explainer', 'warm_inspiring'];
+export const THEME_LABEL: Record<MusicTheme, string> = { telenovela_drama: 'Telenovela / guitarra', horror_suspense: 'Terror / suspense', mystery_lore: 'Misterio / historia', epic_action: 'Épica / acción', tech_explainer: 'Tecnología / ciencia', warm_inspiring: 'Cálida / inspiradora' };
+export const MOOD_LABEL: Record<Mood, string> = { telenovela_drama: 'Drama de telenovela', horror_suspense: 'Terror y suspense', mystery_lore: 'Misterio y lore', epic_action: 'Acción épica', warm_inspiring: 'Cálido e inspirador', upbeat_trivia: 'Ágil y curioso', tech_explainer: 'Tecnología y ciencia' };
 export const isMood = (x: unknown): x is Mood => MOODS.includes(x as Mood);
 export const themeForMood = (m: Mood): MusicTheme => (m === 'upbeat_trivia' ? 'tech_explainer' : m);
 
@@ -57,6 +57,15 @@ export function scheduleTheme(c: BaseAudioContext, dest: AudioNode, theme: Music
     for (let t = t0, k = 0; t < end; t += 8, k++) chordPad(x, k % 2 ? [45, 48, 51, 52] : [45, 48, 52, 53], t, 9, 0.13, 420, 'sawtooth', 3, 3);
     const sc = [69, 72, 76, 70, 67, 71]; for (let t = t0 + 1.2; t < end - 1; t += 2.2 + r() * 2.4) bell(x, mtof(sc[Math.floor(r() * sc.length)]), t, 0.1);
     for (let t = t0 + 0.5, k = 0; t < end; t += 1.8, k++) thump(x, t, 0.1 + Math.min(0.1, k * 0.004), 70, 38, 0.4);
+  } else if (theme === 'telenovela_drama') {
+    // acordes pasionales en La menor (cadencia andaluza), arpegios de guitarra de nylon y cuerdas que respiran
+    const beat = 60 / 84, ch = [[57, 60, 64], [55, 59, 62], [53, 57, 60], [52, 56, 59]], bass = [45, 43, 41, 40];
+    for (let t = t0, k = 0; t < end; t += beat * 4, k++) { const c0 = ch[k % 4];
+      chordPad(x, c0.map((n) => n + 12), t, beat * 4 + 0.8, 0.11, 1500, 'sawtooth', 1.4, 1.6); tone(x, { f: mtof(bass[k % 4]), t, dur: beat * 3.6, vol: 0.13, a: 0.05, r: 0.6, lp: 240 });
+      const pat = [0, 1, 2, 1, 2, 1, 0, 2]; for (let i = 0; i < 8; i++) { const nn = c0[pat[i]] + 12 + (i === 7 ? 12 : 0), tt = t + i * beat / 2; tone(x, { type: 'triangle', f: mtof(nn), t: tt, dur: 0.05, vol: 0.1, a: 0.004, r: 0.55, lp: 3400, send: 0.35 }); tone(x, { type: 'sawtooth', f: mtof(nn), t: tt, dur: 0.03, vol: 0.025, a: 0.003, r: 0.3, lp: 2200 }); }
+      if (k % 2 === 1) for (const n of [c0[2] + 24]) tone(x, { type: 'sine', f: mtof(n), t: t + beat * 2, dur: beat * 1.6, vol: 0.05, a: 0.4, r: 0.9, send: 0.5 });
+    }
+    for (let t = t0 + beat * 3.5; t < end; t += beat * 8) thump(x, t, 0.1, 90, 45, 0.3);
   } else if (theme === 'mystery_lore') {
     const beat = 60 / 70, ch = [[50, 53, 57], [46, 50, 53], [43, 46, 50], [45, 49, 52]];
     for (let t = t0, k = 0; t < end; t += beat * 4, k++) { const c0 = ch[k % 4]; chordPad(x, c0, t, beat * 4 + 1.2, 0.16, 1100, 'sawtooth', 1, 1.4); tone(x, { f: mtof(c0[0] - 12), t, dur: beat * 4, vol: 0.12, a: 0.4, r: 0.8, lp: 220 }); }

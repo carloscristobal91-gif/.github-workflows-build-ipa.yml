@@ -91,7 +91,7 @@ export const hasStock = () => cur.mode === 'cloud' && !!(cur.pexelsKey || cur.pi
 
 /** Casting automático de voz Gemini según el tono de la historia (se puede sobrescribir a mano). */
 export function castVoice(mood: string): string {
-  return ({ horror_suspense: 'Charon', mystery_lore: 'Fenrir', epic_action: 'Fenrir', warm_inspiring: 'Aoede', upbeat_trivia: 'Puck', tech_explainer: 'Puck' } as Record<string, string>)[mood] ?? 'Kore';
+  return ({ telenovela_drama: 'Aoede', horror_suspense: 'Charon', mystery_lore: 'Fenrir', epic_action: 'Fenrir', warm_inspiring: 'Aoede', upbeat_trivia: 'Puck', tech_explainer: 'Puck' } as Record<string, string>)[mood] ?? 'Kore';
 }
-const MOOD_STYLE: Record<string, string> = { horror_suspense: 'con tono grave, tenso y susurrante, pausas inquietantes', mystery_lore: 'con tono misterioso y solemne de documental', epic_action: 'con energía épica, firme y vibrante', warm_inspiring: 'con tono cálido, cercano e inspirador', upbeat_trivia: 'con tono ágil, curioso y entusiasta', tech_explainer: 'con tono claro, moderno y seguro' };
+const MOOD_STYLE: Record<string, string> = { telenovela_drama: 'con tono melodramático de telenovela: pasión, jadeos, pausas teatrales y emoción exagerada', horror_suspense: 'con tono grave, tenso y susurrante, pausas inquietantes', mystery_lore: 'con tono misterioso y solemne de documental', epic_action: 'con energía épica, firme y vibrante', warm_inspiring: 'con tono cálido, cercano e inspirador', upbeat_trivia: 'con tono ágil, curioso y entusiasta', tech_explainer: 'con tono claro, moderno y seguro' };
 export const moodStyle = (m?: string) => (m && MOOD_STYLE[m]) || '';

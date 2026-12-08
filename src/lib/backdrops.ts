@@ -1,8 +1,8 @@
 // Entornos vectoriales multicapa (cielo, planos con parallax, suelo y luz atmosférica) para que los personajes nunca floten en el vacío.
 type G = CanvasRenderingContext2D;
-export type BackdropType = 'mountain_storm' | 'forest_fog' | 'cabin_interior' | 'city_night' | 'highway_night' | 'laboratory_tech' | 'cozy_cafe';
-export const BACKDROPS: BackdropType[] = ['mountain_storm', 'forest_fog', 'cabin_interior', 'city_night', 'highway_night', 'laboratory_tech', 'cozy_cafe'];
-export const BACKDROP_LABEL: Record<BackdropType, string> = { mountain_storm: 'Montaña con tormenta', forest_fog: 'Bosque con niebla', cabin_interior: 'Interior de cabaña', city_night: 'Ciudad de noche', highway_night: 'Carretera de noche', laboratory_tech: 'Laboratorio', cozy_cafe: 'Cafetería acogedora' };
+export type BackdropType = 'mountain_storm' | 'forest_fog' | 'cabin_interior' | 'city_night' | 'highway_night' | 'laboratory_tech' | 'cozy_cafe' | 'hacienda_courtyard' | 'orchard_sunset' | 'luxury_kitchen_mansion' | 'rainy_balcony_drama';
+export const BACKDROPS: BackdropType[] = ['mountain_storm', 'forest_fog', 'cabin_interior', 'city_night', 'highway_night', 'laboratory_tech', 'cozy_cafe', 'hacienda_courtyard', 'orchard_sunset', 'luxury_kitchen_mansion', 'rainy_balcony_drama'];
+export const BACKDROP_LABEL: Record<BackdropType, string> = { mountain_storm: 'Montaña con tormenta', forest_fog: 'Bosque con niebla', cabin_interior: 'Interior de cabaña', city_night: 'Ciudad de noche', highway_night: 'Carretera de noche', laboratory_tech: 'Laboratorio', cozy_cafe: 'Cafetería acogedora', hacienda_courtyard: 'Patio de hacienda', orchard_sunset: 'Huerto al atardecer', luxury_kitchen_mansion: 'Cocina de mansión', rainy_balcony_drama: 'Balcón bajo la lluvia' };
 export const isBackdrop = (x: unknown): x is BackdropType => BACKDROPS.includes(x as BackdropType);
 const rnd = (seed: number) => { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 const lin = (g: G, x0: number, y0: number, x1: number, y1: number, stops: [number, string][]) => { const l = g.createLinearGradient(x0, y0, x1, y1); stops.forEach(([o, c]) => l.addColorStop(o, c)); return l; };
@@ -10,6 +10,7 @@ const lin = (g: G, x0: number, y0: number, x1: number, y1: number, stops: [numbe
 /** Elige un entorno a partir del texto de la escena (respaldo offline cuando la IA no lo indica). */
 export function inferBackdrop(text: string, mood = '', idx = 0): BackdropType {
   const t = text.toLowerCase();
+  if (mood === 'telenovela_drama') return /cocina|mansi[oó]n|desayun/.test(t) ? 'luxury_kitchen_mansion' : /lluvia|balc[oó]n|l[aá]grima|llor|tormenta/.test(t) ? 'rainy_balcony_drama' : /huerto|cosecha|[aá]rbol|plantaci/.test(t) ? 'orchard_sunset' : (['hacienda_courtyard', 'orchard_sunset', 'rainy_balcony_drama', 'luxury_kitchen_mansion'] as BackdropType[])[idx % 4];
   if (/cabaña|cabana|chimenea|hogar|interior|sótano|sotano|habitaci|perchero|abrigo/.test(t)) return 'cabin_interior';
   if (/monta[nñ]a|nieve|tormenta|ventisca|cumbre|glaciar|avalancha|nevad/.test(t)) return 'mountain_storm';
   if (/coche|carretera|autopista|accidente|choque|camino|ruta|conduc|gasolinera/.test(t)) return 'highway_night';
@@ -17,7 +18,7 @@ export function inferBackdrop(text: string, mood = '', idx = 0): BackdropType {
   if (/raccoon|ciudad|calle|comisar|polic|rpd|edificio|zombi|zombie|urbano/.test(t)) return 'city_night';
   if (/laborator|ciencia|servidor|tecnolog|datos|software|experiment|c[oó]digo|inteligencia/.test(t)) return 'laboratory_tech';
   if (/caf[eé]|cafeter|barista|negocio|tienda|local/.test(t)) return 'cozy_cafe';
-  const m: Record<string, BackdropType> = { horror_suspense: 'forest_fog', mystery_lore: 'city_night', epic_action: 'mountain_storm', warm_inspiring: 'cozy_cafe', tech_explainer: 'laboratory_tech', upbeat_trivia: 'laboratory_tech' };
+  const m: Record<string, BackdropType> = { telenovela_drama: 'hacienda_courtyard', horror_suspense: 'forest_fog', mystery_lore: 'city_night', epic_action: 'mountain_storm', warm_inspiring: 'cozy_cafe', tech_explainer: 'laboratory_tech', upbeat_trivia: 'laboratory_tech' };
   return m[mood] ?? (['forest_fog', 'city_night', 'cabin_interior'] as BackdropType[])[idx % 3];
 }
 
@@ -81,6 +82,34 @@ export function drawBackdrop(g: G, w: number, h: number, t: number, type: Backdr
       for (let i = 0; i < 3; i++) { const sx = (0.06 + i * 0.32) * w, sw = w * 0.26, sy = fy * 0.2; g.fillStyle = '#0a111e'; g.fillRect(sx, sy, sw, fy - sy); for (let k = 0; k < 7; k++) { g.fillStyle = '#15233a'; g.fillRect(sx + 8 * u, sy + 10 * u + k * ((fy - sy) / 7.4), sw - 16 * u, (fy - sy) / 9); const on = Math.sin(t * (2 + k) + i * 3 + k) > -0.2; g.fillStyle = on ? (k % 3 ? '#37e08c' : '#4da3ff') : '#233046'; g.beginPath(); g.arc(sx + 22 * u, sy + 10 * u + k * ((fy - sy) / 7.4) + (fy - sy) / 18, 4 * u, 0, 7); g.fill(); } }
       g.fillStyle = lin(g, 0, fy, 0, h, [[0, '#26344f'], [1, '#0a111c']]); g.fillRect(0, fy, w, h - fy); g.strokeStyle = 'rgba(140,190,255,0.2)'; g.lineWidth = 2 * u; for (let i = -8; i <= 8; i++) { g.beginPath(); g.moveTo(w / 2 + i * w * 0.03, fy); g.lineTo(w / 2 + i * w * 0.2, h); g.stroke(); } for (let k = 1; k < 6; k++) { const y = fy + (h - fy) * (k / 6) ** 1.7; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
       const sg = g.createLinearGradient(0, 0, w, 0); sg.addColorStop(0, 'rgba(77,163,255,0)'); sg.addColorStop(((t * 0.3) % 1), 'rgba(77,163,255,0.12)'); sg.addColorStop(1, 'rgba(77,163,255,0)'); g.fillStyle = sg; g.fillRect(0, 0, w, fy);
+      break; }
+    case 'hacienda_courtyard': {
+      g.fillStyle = lin(g, 0, 0, 0, gy, [[0, '#6b1f3a'], [0.5, '#e8663a'], [1, '#ffc268']]); g.fillRect(0, 0, w, h); const sx = w * 0.7, sg = g.createRadialGradient(sx, gy * 0.7, 0, sx, gy * 0.7, w * 0.5); sg.addColorStop(0, 'rgba(255,230,160,0.85)'); sg.addColorStop(1, 'rgba(255,200,120,0)'); g.fillStyle = sg; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#b8643a'; g.fillRect(0, gy * 0.38, w, gy * 0.62); for (let x = 0; x < w; x += 18 * u) { g.fillStyle = 'rgba(80,30,10,0.12)'; g.fillRect(x, gy * 0.38, 2 * u, gy * 0.62); }
+      const na = 3, aw = w / na; for (let i = 0; i < na; i++) { const ax = i * aw + aw * 0.12, awid = aw * 0.76, atop = gy * 0.46; g.fillStyle = lin(g, 0, atop, 0, gy, [[0, '#3a1a2a'], [1, '#ff9a4a']]); g.beginPath(); g.moveTo(ax, gy); g.lineTo(ax, atop + awid / 2); g.arc(ax + awid / 2, atop + awid / 2, awid / 2, Math.PI, 0); g.lineTo(ax + awid, gy); g.fill(); g.strokeStyle = '#7a3418'; g.lineWidth = 9 * u; g.stroke(); }
+      for (let i = 0; i < 26; i++) { const x = r() * w, y = gy * (0.35 + r() * 0.5); g.fillStyle = '#2f6a34'; g.beginPath(); g.ellipse(x, y, 14 * u, 7 * u, r() * 3, 0, 7); g.fill(); if (i % 2 === 0) { g.fillStyle = i % 4 ? '#e0263c' : '#ff6a8a'; g.beginPath(); g.arc(x + 6 * u, y - 4 * u, 8 * u, 0, 7); g.fill(); g.fillStyle = '#9a1428'; g.beginPath(); g.arc(x + 6 * u, y - 4 * u, 3.5 * u, 0, 7); g.fill(); } }
+      g.fillStyle = lin(g, 0, gy, 0, h, [[0, '#9a4e2c'], [1, '#4a2012']]); g.fillRect(0, gy, w, h - gy); g.strokeStyle = 'rgba(40,15,5,0.4)'; g.lineWidth = 2 * u; for (let k = 1; k < 6; k++) { const y = gy + (h - gy) * (k / 6) ** 1.6; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); } for (let i = -7; i <= 7; i++) { g.beginPath(); g.moveTo(w / 2 + i * w * 0.03, gy); g.lineTo(w / 2 + i * w * 0.2, h); g.stroke(); }
+      break; }
+    case 'orchard_sunset': {
+      g.fillStyle = lin(g, 0, 0, 0, gy, [[0, '#3a1b4e'], [0.55, '#ff6b4a'], [1, '#ffd27a']]); g.fillRect(0, 0, w, h); const sx = w * 0.3, sg = g.createRadialGradient(sx, gy * 0.85, 0, sx, gy * 0.85, w * 0.45); sg.addColorStop(0, 'rgba(255,245,200,0.95)'); sg.addColorStop(1, 'rgba(255,200,120,0)'); g.fillStyle = sg; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#5a2a4a'; g.beginPath(); g.moveTo(0, gy); for (let i = 0; i <= 8; i++) g.lineTo((i / 8) * w, gy - h * 0.08 * (0.4 + r())); g.lineTo(w, gy); g.fill();
+      for (const [row, sc, col] of [[0, 0.7, '#2a5a30'], [1, 1, '#1f4a28']] as [number, number, string][]) for (let i = 0; i < 6; i++) { const x = ((i + (row ? 0.5 : 0.2)) / 6) * w + Math.sin(t * 0.3 + i) * 3, y = gy + row * h * 0.05, rr2 = w * 0.1 * sc; g.fillStyle = '#4a2a14'; g.fillRect(x - 5 * u * sc, y - rr2 * 0.4, 10 * u * sc, rr2 * 0.9); g.fillStyle = col; g.beginPath(); g.arc(x, y - rr2 * 0.9, rr2, 0, 7); g.fill(); for (let k = 0; k < 6; k++) { g.fillStyle = k % 2 ? '#ff7a2a' : '#e8283c'; g.beginPath(); g.arc(x + (r() - 0.5) * rr2 * 1.5, y - rr2 * 0.9 + (r() - 0.5) * rr2 * 1.3, 7 * u * sc, 0, 7); g.fill(); } }
+      g.fillStyle = lin(g, 0, gy, 0, h, [[0, '#4a5a2a'], [1, '#1c2610']]); g.fillRect(0, gy, w, h - gy); g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 3 * u; for (let k = 1; k < 7; k++) { g.beginPath(); g.moveTo(w / 2, gy); g.lineTo(w * (k / 7) * 1.6 - w * 0.3, h); g.stroke(); }
+      break; }
+    case 'luxury_kitchen_mansion': {
+      const fy = h * (portrait ? 0.68 : 0.64); g.fillStyle = '#e8e0d2'; g.fillRect(0, 0, w, fy); g.fillStyle = '#2a3a52'; for (let i = 0; i < 4; i++) { g.fillRect(i * w / 4 + 6 * u, h * 0.28, w / 4 - 12 * u, fy * 0.3); g.fillStyle = '#c9a85a'; g.fillRect(i * w / 4 + w / 8 - 3 * u, h * 0.28 + fy * 0.24, 6 * u, 16 * u); g.fillStyle = '#2a3a52'; }
+      const wx = w * 0.12, wy = h * 0.06, ww = w * 0.34, wh = h * 0.18; g.fillStyle = lin(g, 0, wy, 0, wy + wh, [[0, '#ffb066'], [1, '#ffe6a8']]); g.fillRect(wx, wy, ww, wh); g.strokeStyle = '#7a5a2a'; g.lineWidth = 8 * u; g.strokeRect(wx, wy, ww, wh); g.beginPath(); g.moveTo(wx + ww / 2, wy); g.lineTo(wx + ww / 2, wy + wh); g.stroke();
+      const cx2 = w * 0.74, cy = h * 0.1; g.strokeStyle = '#c9a85a'; g.lineWidth = 3 * u; g.beginPath(); g.moveTo(cx2, 0); g.lineTo(cx2, cy); g.stroke(); for (let k = -2; k <= 2; k++) { g.beginPath(); g.moveTo(cx2, cy); g.lineTo(cx2 + k * 26 * u, cy + 40 * u); g.stroke(); g.fillStyle = `rgba(255,235,170,${0.8 + 0.2 * Math.sin(t * 5 + k)})`; g.beginPath(); g.arc(cx2 + k * 26 * u, cy + 46 * u, 6 * u, 0, 7); g.fill(); } const ch = g.createRadialGradient(cx2, cy + 40 * u, 0, cx2, cy + 40 * u, w * 0.3); ch.addColorStop(0, 'rgba(255,225,150,0.4)'); ch.addColorStop(1, 'rgba(255,225,150,0)'); g.fillStyle = ch; g.fillRect(0, 0, w, h);
+      g.fillStyle = '#f4f1ea'; g.fillRect(0, fy, w, h - fy); g.strokeStyle = 'rgba(80,70,60,0.35)'; g.lineWidth = 2 * u; const tile = 90 * u; for (let k = 0; k * tile < w * 1.5; k++) { g.beginPath(); g.moveTo(w / 2 + (k - 8) * w * 0.12, fy); g.lineTo(w / 2 + (k - 8) * w * 0.32, h); g.stroke(); } for (let k = 1; k < 6; k++) { const y = fy + (h - fy) * (k / 6) ** 1.7; g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+      g.fillStyle = '#d9d2c4'; g.fillRect(0, fy - 22 * u, w, 26 * u); g.fillStyle = '#b8b0a0'; g.fillRect(0, fy - 22 * u, w, 5 * u);
+      break; }
+    case 'rainy_balcony_drama': {
+      g.fillStyle = lin(g, 0, 0, 0, gy, [[0, '#0a0d24'], [1, '#2a3560']]); g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 28; i++) { const x = r() * w, y = gy * (0.3 + r() * 0.7); const gl = g.createRadialGradient(x, y, 0, x, y, 22 * u); gl.addColorStop(0, i % 3 ? 'rgba(255,210,120,0.7)' : 'rgba(255,120,160,0.6)'); gl.addColorStop(1, 'rgba(255,200,120,0)'); g.fillStyle = gl; g.fillRect(x - 24 * u, y - 24 * u, 48 * u, 48 * u); }
+      if (Math.sin(t * 0.8) > 0.97) { g.fillStyle = 'rgba(230,235,255,0.45)'; g.fillRect(0, 0, w, h); }
+      g.fillStyle = '#12142a'; g.fillRect(0, gy, w, h - gy); g.fillStyle = '#2a2d4a'; g.fillRect(0, gy - 8 * u, w, 14 * u); g.fillStyle = '#1e2038'; for (let x = 0; x < w; x += 54 * u) { g.fillRect(x + 10 * u, gy - 120 * u, 14 * u, 120 * u); g.beginPath(); g.ellipse(x + 17 * u, gy - 126 * u, 11 * u, 16 * u, 0, 0, 7); g.fill(); } g.fillRect(0, gy - 124 * u, w, 10 * u);
+      g.strokeStyle = 'rgba(190,205,255,0.55)'; g.lineWidth = 2.5 * u; for (let i = 0; i < 90; i++) { const x = ((r() * w * 1.2 + t * 90 * u) % (w * 1.2)) - w * 0.1, y = ((r() * h + t * 900 * u) % h); g.beginPath(); g.moveTo(x, y); g.lineTo(x - 8 * u, y + 38 * u); g.stroke(); }
+      g.fillStyle = 'rgba(120,140,220,0.18)'; g.fillRect(0, gy + 30 * u, w, h - gy);
       break; }
     case 'cozy_cafe': {
       const fy = h * (portrait ? 0.68 : 0.64); g.fillStyle = '#6a3b26'; g.fillRect(0, 0, w, fy); const bw2 = 90 * u, bh2 = 36 * u; for (let y = 0, row = 0; y < fy * 0.7; y += bh2, row++) for (let x = -(row % 2) * bw2 / 2; x < w; x += bw2) { g.fillStyle = (x / bw2 + row) % 3 < 1 ? '#7a4630' : '#6e3f29'; g.fillRect(x + 1.5, y + 1.5, bw2 - 3, bh2 - 3); }

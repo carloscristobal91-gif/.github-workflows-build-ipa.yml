@@ -6,10 +6,10 @@ import type { Focus } from './project';
 export type IScene = [ArtId, Pose, Prop, string, string, string]; // arte, pose, objeto, locución, titular, sub
 export interface IPlan { focus: Focus; label: string; tone: string; style: CharStyle; pal: number; scenes: IScene[] }
 
-export const FOCUS_LABEL: Record<Focus, string> = { auto: '✨ Auto (Libre)', negocio: '🚀 Idea / Negocio', historia: '📖 Historia / Lore', ficcion: '👻 Ficción / Terror', explicativo: '🧠 Explicativo', curiosidades: '💡 Curiosidades', reflexion: '💬 Reflexión / Opinión' };
-export const FOCUS_HINT: Record<Focus, string> = { auto: 'Se adapta libremente a lo que escribas', negocio: 'Conceptos de negocio, marca, lanzamientos', historia: 'Tramas dentro de un universo, biografías, cronología', ficcion: 'Historias inventadas, suspense, terror, ciencia ficción', explicativo: 'Desgloses claros, tutoriales, psicología, ciencia', curiosidades: 'Datos sorprendentes y trivia', reflexion: 'Opiniones, hábitos, estilo de vida' };
+export const FOCUS_LABEL: Record<Focus, string> = { auto: '✨ Auto (Libre)', negocio: '🚀 Idea / Negocio', historia: '📖 Historia / Lore', ficcion: '👻 Ficción / Terror', explicativo: '🧠 Explicativo', curiosidades: '💡 Curiosidades', reflexion: '💬 Reflexión / Opinión', frutinovela: '🍓 Frutinovela' };
+export const FOCUS_HINT: Record<Focus, string> = { auto: 'Se adapta libremente a lo que escribas', negocio: 'Conceptos de negocio, marca, lanzamientos', historia: 'Tramas dentro de un universo, biografías, cronología', ficcion: 'Historias inventadas, suspense, terror, ciencia ficción', explicativo: 'Desgloses claros, tutoriales, psicología, ciencia', curiosidades: 'Datos sorprendentes y trivia', reflexion: 'Opiniones, hábitos, estilo de vida', frutinovela: 'Telenovela dramática con frutas como protagonistas' };
 /** Paleta (índice en PALETTES) por ánimo del enfoque. */
-export const FOCUS_PAL: Record<Focus, number> = { auto: -1, negocio: 10, historia: 11, ficcion: 11, explicativo: 12, curiosidades: 12, reflexion: 13 };
+export const FOCUS_PAL: Record<Focus, number> = { auto: -1, negocio: 10, historia: 11, ficcion: 11, explicativo: 12, curiosidades: 12, reflexion: 13, frutinovela: 4 };
 
 const RX = {
   negocio: /negocio|emprend|startup|lanz(ar|amiento)|abrir (un|una|mi|nuestra)|abrimos|inaugur|cafeter[ií]a|panader|restaurante|tienda|marca\b|servicio|producto|propuesta|pitch|franquicia|mi empresa|proyecto/i,
@@ -17,10 +17,12 @@ const RX = {
   ficcion: /terror|miedo|cuento|relato|ficci[oó]n|inventa|suspense|[uú]ltimo tren|madrugada|fantasma|monstruo|apocal|ciencia ficci|distop|\bgore\b|maldici[oó]n/i,
   curiosidades: /curiosidad|sab[ií]as|datos? (curioso|sorprend)|trivia|\bmitos?\b|incre[ií]ble pero/i,
   reflexion: /reflexi|opini[oó]n|pienso que|creo que|mi experiencia|lo que aprend|vida\b|h[aá]bitos?|enfoque|motivaci|ansiedad|m[oó]vil|disciplina|constancia/i,
+  frutinovela: /frutinovela|telenovela de (las )?frutas|novela de frutas|(fresa|pl[aá]tano|banana|pi[nñ]a|naranja|aguacate|lim[oó]n|sand[ií]a|manzana|uva)s?\b.{0,50}(traici[oó]n|romance|amor prohibido|celos|infidelidad|herencia|boda|secreto)|(traici[oó]n|romance|celos|amor prohibido).{0,50}(fruta|fresa|pl[aá]tano|pi[nñ]a|naranja|aguacate)/i,
   explicativo: /c[oó]mo funciona|explica|por qu[eé]\b|qu[eé] es\b|tutorial|paso a paso|diferencia entre|gu[ií]a|aprende/i,
 };
 /** Detecta qué quiere realmente el usuario. Orden pensado: ficción/lore antes que curiosidades; negocio antes que reflexión. */
 export function detectFocus(idea: string): Focus {
+  if (RX.frutinovela.test(idea)) return 'frutinovela';
   if (RX.curiosidades.test(idea)) return 'curiosidades';
   if (RX.ficcion.test(idea)) return 'ficcion';
   if (RX.historia.test(idea)) return 'historia';
@@ -72,6 +74,17 @@ export function fictionPlan(t: string): IPlan {
     ['files', 'surprised', 'question', 'Cuanto más buscaba una explicación, más preguntas aparecían. Cada respuesta abría una puerta peor que la anterior.', 'Las preguntas', 'La tensión sube'],
     ['badge', 'action', 'flashlight', 'Y de pronto lo entendió. Lo que había visto no era un error: era una advertencia... y ya era demasiado tarde para ignorarla.', 'La verdad', 'El giro'],
     ['door', 'dialogue', 'flashlight', 'Se hizo el silencio. Al otro lado, alguien esperaba... Y lo peor es que sabía su nombre.', 'Final abierto', 'Continuará...'],
+  ] };
+}
+
+/** Frutinovela: melodrama de telenovela con frutas (respaldo offline). Los personajes y emociones los asigna story.ts. */
+export function fruitPlan(t: string): IPlan {
+  return { focus: 'frutinovela', label: 'Frutinovela', tone: 'melodrama de telenovela', style: 'casual', pal: 4, scenes: [
+    ['callout', 'surprised', 'none', `En el huerto más elegante del valle, ${t}... y nada volvería a ser igual.`, 'Frutinovela', 'Capítulo 1'],
+    ['callout', 'intrigued', 'none', 'Fresia amaba en secreto a Don Plátano, pero un anillo escondido guardaba un secreto que podía destruirlo todo.', 'Un amor prohibido', 'Pasión en el huerto'],
+    ['callout', 'surprised', 'none', 'Y entonces la vio: Naranjita, abrazada a Don Plátano. ¡Las lágrimas de Fresia cayeron como jugo de cosecha!', 'La traición', '¡No es lo que parece!'],
+    ['callout', 'action', 'none', 'El Conde Piña lo reveló todo, entre risas malvadas: Naranjita era la heredera secreta de toda la plantación.', 'El gran secreto', 'Giro dramático'],
+    ['callout', 'dialogue', 'none', 'Entre truenos, suspiros y una rosa marchita, Fresia decidió perdonar... o vengarse. Eso solo el corazón lo sabe.', 'El desenlace', 'Frutinovela'],
   ] };
 }
 

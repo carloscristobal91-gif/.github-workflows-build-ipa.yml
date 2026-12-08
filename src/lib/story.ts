@@ -5,6 +5,7 @@ import type { Focus, MScene } from './project';
 /** Mood por heurística (orquestador offline y respaldo si la IA no lo devuelve). */
 export function moodFor(text: string, focus: Focus | string, cat = ''): Mood {
   const t = `${text} ${cat}`.toLowerCase();
+  if (focus === 'frutinovela' || /frutinovela|telenovela/.test(t)) return 'telenovela_drama';
   if (focus === 'ficcion' || /terror|miedo|zombi|zombie|fantasma|monstruo|oscur|sombr|susurr|raccoon|resident evil|horror|maldit/.test(t)) return 'horror_suspense';
   if (focus === 'historia' || /misterio|lore|leyenda|historia de|enigma|secreto|conspiraci/.test(t)) return 'mystery_lore';
   if (/batalla|guerra|acci[oó]n|h[eé]roe|épic|epic|combate|carrera/.test(t)) return 'epic_action';
@@ -14,6 +15,7 @@ export function moodFor(text: string, focus: Focus | string, cat = ''): Mood {
   return 'upbeat_trivia';
 }
 const DIR: Record<Mood, string[]> = {
+  telenovela_drama: ['con jadeo dramático y voz apasionada', 'susurro conspirador, pausa teatral', 'voz quebrada, a punto de llorar', 'grito melodramático y rabioso', 'cierre solemne, suspiro y mirada al horizonte'],
   horror_suspense: ['susurro tenso, ritmo lento', 'voz grave con pausa antes del giro', 'aliento contenido, cada vez más inquieto', 'sube la tensión y casi se quiebra', 'cierre en voz baja y helada'],
   mystery_lore: ['tono solemne de documental', 'pausa dramática antes del dato clave', 'voz profunda, intriga creciente', 'acelera ligeramente, revelación', 'cierre enigmático, deja la duda'],
   epic_action: ['firme y decidido', 'energía creciente', 'vibrante, con urgencia', 'clímax intenso y contundente', 'victoria serena y orgullosa'],
@@ -26,6 +28,7 @@ export const defaultVocal = (m: Mood, i: number) => DIR[m][Math.min(i, 4)];
 /** Reparto por defecto (offline) a partir del tema; la IA lo sustituye con su propio `characters`. */
 export function defaultCharacters(text: string, mood: Mood): CharacterDesign[] {
   const t = text.toLowerCase();
+  if (mood === 'telenovela_drama') return [normChar({ name: 'Fresia', species: 'strawberry', characterName: 'Fresia', emotion: 'heartbroken', accessories: ['tiara', 'rose', 'tears'] }, 0), normChar({ name: 'Don Plátano', species: 'banana', characterName: 'Don Plátano', emotion: 'smug_villain', accessories: ['mustache', 'bowtie'] }, 1), normChar({ name: 'Naranjita', species: 'orange', characterName: 'Naranjita', emotion: 'shocked_gasp', accessories: ['tiara'] }, 2)];
   if (/leon|raccoon|resident evil|polic/.test(t)) return [normChar({ name: 'Leon', role: 'primary', skinTone: 'light', hairStyle: 'parted_bangs', hairColor: '#8a6a3a', outfitType: 'tactical_police_vest', outfitPrimaryColor: '#2b3a55', outfitSecondaryColor: '#c9a227', heldProp: 'linterna' }, 0), normChar({ name: 'Superviviente', role: 'secondary', hairStyle: 'ponytail', hairColor: '#5a2d1a', outfitType: 'casual', outfitPrimaryColor: '#8b2e2e', outfitSecondaryColor: '#222' }, 1)];
   if (mood === 'horror_suspense') return [normChar({ name: 'Protagonista', hairStyle: 'hooded', outfitType: 'hoodie', outfitPrimaryColor: '#3d3d4d', outfitSecondaryColor: '#8b1c1c', heldProp: 'linterna', facialHair: 'stubble' }, 0)];
   if (mood === 'tech_explainer') return [normChar({ name: 'Guía', hairStyle: 'short_spiky', outfitType: 'lab_coat', outfitPrimaryColor: '#f4f6fa', outfitSecondaryColor: '#2f6fed', glasses: true }, 0)];
@@ -51,8 +54,9 @@ export function offlineContinuation(part: number, summary: string, state: string
 export { isMood };
 
 /** Reacción corta propia de la escena (respaldo offline). Devuelve null si no hace falta globo. */
-export function bubbleFor(text: string, pose?: string, i = 0): string | null {
+export function bubbleFor(text: string, pose?: string, i = 0, fruit = false): string | null {
   const t = text.toLowerCase();
+  if (fruit) { const F: [RegExp, string][] = [[/traici|enga[nñ]|infiel/, '¡¿CÓMO PUDISTE ENGAÑARME?!'], [/no es lo que parece|abrazad/, '¡NO ES LO QUE PARECE!'], [/herede|padre|secreto/, '¡YO SOY TU PADRE... DE COSECHA!'], [/l[aá]grima|llor|desamor/, '¡MI CORAZÓN ESTÁ EN CONSERVA!'], [/amor|beso|pasi[oó]n/, '¡ERES MI ÚNICO AMOR!']]; const h = F.find(([r]) => r.test(t)); return h ? h[1] : ['¡NO ES LO QUE PARECE!', '¡QUÉ ESCÁNDALO!', null, '¡ESTO NO QUEDARÁ ASÍ!'][i % 4]; }
   const R: [RegExp, string][] = [[/puerta/, '¿Quién anda ahí?'], [/coche|choque|accidente/, '¡Cuidado, frente al coche!'], [/niebla|bosque/, 'No veo nada...'], [/zombi|zombie|sombra|criatura/, '¡No se acerquen!'], [/chimenea|ceniza|brasas/, 'Alguien estuvo aquí...'], [/abrigo|perchero/, '¿De quién es esto?'], [/radio|se[nñ]al|tel[eé]fono/, '¡Sin señal!'], [/comisar|polic|r\.?p\.?d/, '¡Está desierta!'], [/linterna|oscur/, 'Qué silencio...'], [/cabaña|cabana/, '¿Hay alguien?'], [/\?/, 'Mmm... ¿y ahora?']];
   const hit = R.find(([r]) => r.test(t)); if (hit) return hit[1];
   return pose === 'surprised' ? '¡No puede ser!' : i % 2 ? null : null;
