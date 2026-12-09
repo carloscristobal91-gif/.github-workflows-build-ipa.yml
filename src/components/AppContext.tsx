@@ -88,7 +88,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // Una cancelación del usuario no es un error.
     const k = msg === "Generación cancelada" ? "info" : kind;
     setToasts((t) => [...t.slice(-2), { id, msg, kind: k }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2600);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), k === "err" ? 12000 : 2600); // los errores quedan más tiempo en pantalla
   }, []);
 
   const copy = useCallback(async (text: string, label = "Copiado al portapapeles") => {
@@ -108,17 +108,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () => new AgentClient(async () => (supabase ? (await supabase.auth.getSession()).data.session?.access_token ?? null : null), getContext, () => settingsRef.current),
     [getContext]
   );
-
-  // Aviso discreto del modelo que respondió tras un fallback (máx. 1 cada 20 s para no saturar).
-  const lastNotice = useRef(0);
-  useEffect(() => {
-    agent.notify = (n) => {
-      if (Date.now() - lastNotice.current < 20_000) return;
-      lastNotice.current = Date.now();
-      toast(`↻ ${n.primary} no disponible · respondió ${n.model}`, "info");
-    };
-    return () => { agent.notify = null; };
-  }, [agent, toast]);
 
   // Indicador de progreso de las generaciones (fases dinámicas + Cancelar).
   useEffect(() => {
@@ -156,7 +145,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       <EngineSettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <div className="pointer-events-none fixed inset-x-0 z-[60] flex flex-col items-center gap-2 px-4" style={{ bottom: "calc(9.5rem + var(--sab))" }} aria-live="polite">
         {toasts.map((t) => (
-          <div key={t.id} className={`animate-slide-up pointer-events-auto rounded-full px-4 py-2.5 text-sm font-medium shadow-lg ${t.kind === "err" ? "bg-red-600 text-white" : t.kind === "info" ? "bg-ink-600 text-white" : "bg-emerald-500 text-ink-950"}`}>
+          <div key={t.id} onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))} className={`animate-slide-up pointer-events-auto max-w-full select-text break-words rounded-2xl px-4 py-2.5 text-sm font-medium shadow-lg ${t.kind === "err" ? "bg-red-600 text-white" : t.kind === "info" ? "bg-ink-600 text-white" : "bg-emerald-500 text-ink-950"}`}>
             {t.msg}
           </div>
         ))}

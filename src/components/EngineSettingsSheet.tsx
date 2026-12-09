@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { DEFAULT_MODELS, GEMINI_MODELS, Provider } from "@/lib/ai/providers";
+import { DEFAULT_MODELS, listGeminiModels, Provider } from "@/lib/ai/providers";
 import { effectiveBase, EngineMode, EngineSettings } from "@/lib/settings";
 import { isLocalMode, localAIConfig } from "@/lib/store";
 import { callLLM } from "@/lib/ai/providers";
@@ -19,29 +19,51 @@ export default function EngineSettingsSheet({ open, onClose }: { open: boolean; 
   const [f, setF] = useState<EngineSettings>(settings);
   const [show, setShow] = useState(false);
   const [testing, setTesting] = useState(false);
-  useEffect(() => { if (open) { setF(settings); setCustomSel(false); } }, [open, settings]);
+  const [result, setResult] = useState<{ ok: boolean; msg: string } | null>(null);
+  useEffect(() => { if (open) { setF(settings); setCustomSel(false); setResult(null); } }, [open, settings]);
   const CUSTOM = "__custom__";
   const [customSel, setCustomSel] = useState(false);
-  const isCustom = f.provider === "gemini" && (customSel || (!!f.model && !GEMINI_MODELS.some((m) => m.id === f.model)));
+  const isCustom = f.provider === "gemini" && (customSel || (!!f.model && f.geminiModels.length > 0 && !f.geminiModels.some((m) => m.id === f.model)));
 
   const save = async () => { await updateSettings({ ...f, apiKey: f.apiKey.trim(), serverUrl: f.serverUrl.trim() }); toast("Motor IA guardado"); onClose(); };
 
   const test = async () => {
-    setTesting(true);
+    setTesting(true); setResult(null);
     try {
       if (f.mode === "direct") {
-        if (!f.apiKey.trim()) throw new Error("Introduce tu API key");
-        const cfg = localAIConfig({ ...f, apiKey: f.apiKey.trim() });
+        const key = f.apiKey.trim();
+        if (!key) throw new Error("Introduce tu API key");
+        let model = f.model.trim();
+        let note = "";
+        if (f.provider === "gemini") {
+          // 1) Modelos reales de esta clave (GET /v1beta/models) → rellena el selector y elige el más rápido.
+          const list = await listGeminiModels(key);
+          const fastest = list[0].id;
+          model = fastest;
+          setCustomSel(false);
+          setF((cur) => ({ ...cur, geminiModels: list, model: fastest }));
+          note = ` · ${list.length} modelos disponibles · seleccionado ${fastest}`;
+        }
+        // 2) Petición real de prueba con el modelo elegido.
+        const cfg = localAIConfig({ ...f, apiKey: key, model });
         const out = await callLLM(cfg, { system: 'Responde solo con JSON: {"ok":true}', user: "ping", temperature: 0, thinking: false });
-        if (!out) throw new Error("Respuesta vacía");
+        if (!out) throw new Error("HTTP 200 pero la respuesta está vacía");
+        setResult({ ok: true, msg: `Conexión OK con ${f.provider}${note}` });
         toast(`Conexión OK con ${f.provider}`);
       } else if (f.mode === "server") {
         const base = effectiveBase(f);
-        const r = await fetch(`${base}/api/agent`);
+        const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 15000);
+        let r: Response;
+        try { r = await fetch(`${base}/api/agent`, { signal: ctrl.signal }); } catch (e: any) { throw new Error(e?.name === "AbortError" ? "Tiempo de espera agotado: el servidor no respondió en 15 s" : `Fallo de red: ${e?.message ?? e}`); } finally { clearTimeout(t); }
+        if (r.status !== 200) throw new Error(`HTTP ${r.status} · ${(await r.text()).slice(0, 300)}`);
         const i = await r.json();
-        toast(i.demo ? "Servidor accesible, pero sin AI_API_KEY (demo)" : `Servidor OK · ${i.provider}`, i.demo ? "info" : "ok");
-      } else toast("El modo demo no necesita conexión", "info");
-    } catch (e: any) { toast(e.message || "Fallo de conexión", "err"); } finally { setTesting(false); }
+        setResult({ ok: !i.demo, msg: i.demo ? "Servidor accesible, pero sin AI_API_KEY (modo demo)" : `Servidor OK · ${i.provider}` });
+      } else setResult({ ok: true, msg: "El modo demo no necesita conexión" });
+    } catch (e: any) {
+      const msg = e.message || "Fallo de conexión";
+      setResult({ ok: false, msg });
+      toast(msg, "err");
+    } finally { setTesting(false); }
   };
 
   return (
@@ -67,9 +89,10 @@ export default function EngineSettingsSheet({ open, onClose }: { open: boolean; 
             </Field>
             {f.provider === "gemini" ? (
               <>
-                <Field label="Modelo" hint="con reintento y fallback automático">
-                  <select value={isCustom ? CUSTOM : f.model || DEFAULT_MODELS.gemini} onChange={(e) => { const c = e.target.value === CUSTOM; setCustomSel(c); setF({ ...f, model: c ? (isCustom ? f.model : "") : e.target.value }); }} className="min-h-[44px] w-full rounded-xl border border-ink-600 bg-ink-800 px-3 text-[16px] text-white focus:border-brand-500 focus:outline-none" aria-label="Modelo de Gemini">
-                    {GEMINI_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                <Field label="Modelo" hint={f.geminiModels.length ? `${f.geminiModels.length} detectados en tu clave` : "pulsa «Probar conexión» para detectarlos"}>
+                  <select value={isCustom ? CUSTOM : f.model || (f.geminiModels[0]?.id ?? "")} onChange={(e) => { const c = e.target.value === CUSTOM; setCustomSel(c); setF({ ...f, model: c ? (isCustom ? f.model : "") : e.target.value }); }} className="min-h-[44px] w-full rounded-xl border border-ink-600 bg-ink-800 px-3 text-[16px] text-white focus:border-brand-500 focus:outline-none" aria-label="Modelo de Gemini">
+                    {!f.geminiModels.length && <option value="">{DEFAULT_MODELS.gemini} (por defecto)</option>}
+                    {f.geminiModels.map((m, i) => <option key={m.id} value={m.id}>{m.id}{i === 0 ? " ⚡ más rápido" : m.speed === "lite" ? " · lite" : ""}</option>)}
                     <option value={CUSTOM}>Personalizado…</option>
                   </select>
                 </Field>
@@ -89,6 +112,7 @@ export default function EngineSettingsSheet({ open, onClose }: { open: boolean; 
         )}
         {f.mode === "server" && !isLocalMode && <p className="text-xs text-zinc-500">Con Supabase, el servidor lee tu memoria de marca desde la base de datos.</p>}
 
+        {result && <div role="alert" className={`select-text whitespace-pre-wrap break-words rounded-xl border p-3 text-sm ${result.ok ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" : "border-red-500/50 bg-red-500/10 text-red-300"}`}>{result.ok ? "✅ " : "❌ "}{result.msg}</div>}
         <div className="grid grid-cols-2 gap-2"><Button variant="soft" loading={testing} onClick={test}>🔌 Probar conexión</Button><Button variant="primary" onClick={save}>Guardar</Button></div>
       </div>
     </Sheet>

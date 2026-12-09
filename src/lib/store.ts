@@ -127,7 +127,7 @@ export type ActivityEvent =
   | { type: "phase"; id: number; text: string }
   | { type: "end"; id: number };
 
-/** Tope total de una petición en modo servidor (el servidor puede reintentar y cambiar de modelo). */
+/** Tope total de una petición en modo servidor (el flujo completo encadena varias llamadas de 15 s como máximo). */
 const SERVER_TIMEOUT_MS = 50_000;
 export const CANCELLED = "Generación cancelada";
 
