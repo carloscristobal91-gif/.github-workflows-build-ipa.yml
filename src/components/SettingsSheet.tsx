@@ -5,6 +5,7 @@ import { FAL_VIDEO_PRESETS, REP_VIDEO_PRESETS } from '../lib/providers';
 import { GRADES } from '../lib/compose';
 import { useApp } from '../store';
 import { cleanKey, ELEVEN_DEFAULT, ELEVEN_PREMADE, premadeVoiceOr, setSettings, useSettings } from '../lib/settings';
+import VoiceEngine from './VoiceEngine';
 import { pingLLM, useAiStatus } from '../lib/apiClient';
 
 function KeyField({ label, k, hint, placeholder }: { label: string; k: 'geminiKey' | 'openaiKey' | 'falKey' | 'elevenKey' | 'replicateKey' | 'pexelsKey' | 'pixabayKey'; hint: string; placeholder: string }) {
@@ -68,6 +69,7 @@ export default function SettingsSheet() {
           <p className="text-[11px] text-zinc-500 mt-1">Automático: IA (si hay clave) → Pexels → Pixabay → gráficos locales. Requiere Modo API Cloud.</p></div>
         <div><Label>Color grading por defecto</Label><div className="flex gap-2 overflow-x-auto">{GRADES.map((g) => <Pill key={g.id} on={s.grade === g.id} onClick={() => setSettings({ grade: g.id })}>{g.label}</Pill>)}</div></div>
         <KeyField label="ElevenLabs" k="elevenKey" placeholder="xi-…" hint="Voz en off premium en Open Montage." />
+        <Card className="!p-3"><VoiceEngine /></Card>
         <div>
           <Label>Voz de ElevenLabs (gratuitas · premade)</Label>
           <select value={premadeVoiceOr(s.elevenVoice)} onChange={(e) => setSettings({ elevenVoice: e.target.value })} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 text-sm outline-none">{ELEVEN_PREMADE.map((v) => <option key={v.id} value={v.id}>{v.name} ({v.desc}){v.id === ELEVEN_DEFAULT ? ' · por defecto' : ''}</option>)}</select>
@@ -79,7 +81,7 @@ export default function SettingsSheet() {
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div className="col-span-2 -mb-1"><Label>IA para «Analizar idea»</Label><div className="flex gap-2">{(['auto', 'gemini', 'openai'] as const).map((p) => <Pill key={p} on={s.llmProvider === p} onClick={() => setSettings({ llmProvider: p })}>{p === 'auto' ? 'Auto' : p === 'gemini' ? 'Gemini' : 'OpenAI'}</Pill>)}</div><p className="text-[11px] text-zinc-500 mt-1">Si hay clave, «Analizar idea» llama siempre a la API (también en modo Local).</p></div>
-          <Btn variant="danger" onClick={() => { setSettings({ geminiKey: '', openaiKey: '', falKey: '', elevenKey: '', replicateKey: '', pexelsKey: '', pixabayKey: '' }); toast('Claves borradas'); }}><Trash2 size={17} />Borrar claves</Btn>
+          <Btn variant="danger" onClick={() => { setSettings({ geminiKey: '', openaiKey: '', falKey: '', elevenKey: '', replicateKey: '', pexelsKey: '', pixabayKey: '' }); setSettings({ freeVoice: Object.fromEntries(Object.entries(s.freeVoice).map(([k, v]) => [k, { ...v, token: '' }])) as typeof s.freeVoice }); toast('Claves borradas'); }}><Trash2 size={17} />Borrar claves</Btn>
         </div>
         <p className="text-[11px] text-zinc-500">Nota: Replicate no permite CORS desde navegadores web; en la app Android funciona con el cliente HTTP nativo. Los errores de cada proveedor aparecen traducidos en el «Registro técnico» de cada herramienta.</p>
       </div>

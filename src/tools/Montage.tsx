@@ -23,7 +23,7 @@ import { elevenTTS, geminiTTS, llmJSON, openaiTTS, useAiStatus } from '../lib/ap
 import { castVoice, GEMINI_VOICES, ELEVEN_DEFAULT, ELEVEN_PREMADE, getSettings, hasLLMKey, llmProviderNow, premadeVoiceOr, useSettings } from '../lib/settings';
 import { lastRecording, runFor, startRecording } from '../lib/recorder';
 import { registerAgent } from '../lib/agents';
-import ProductionPanel, { ScenePrompt } from '../components/ProductionPanel';
+import ProductionPanel, { HeaderExport, ScenePrompt } from '../components/ProductionPanel';
 import { PHASES, acceptStale, addSuggestion, getProject, isStale, lockReason, markDone, resetProject, setCur, setPhase, useP, useProject, userContext, type MScene, type Focus, type PhaseId as PId } from '../lib/project';
 import SuggestPanel from '../components/SuggestPanel';
 import { BlobVideo } from '../components/SafeVideo';
@@ -547,6 +547,7 @@ export default function Montage({ active }: { active: boolean }) {
               <div className="grid grid-cols-2 gap-2"><Btn variant="soft" className="!min-h-[48px] text-xs" onClick={() => genScript().catch((e) => app.toast('❌ ' + String(e.message).slice(0, 80)))} disabled={!!busy}>{busy === 'analizando' ? <Loader2 className="animate-spin" size={16} /> : <RefreshCw size={15} />} Volver a analizar</Btn><Btn variant="ghost" className="!min-h-[48px] text-xs" onClick={() => { const a = analyzeLocal(idea, P.concept.category || 'general'); setScenes(a.scenes); S.current.scenes = a.scenes; setPhase('concept', { tone: a.tone, analyzed: idea }, false); app.toast('Estructura de «' + a.label + '» aplicada'); }} disabled={!!busy}>Usar estructura de esta categoría</Btn></div>
             </Card>
             <div className="space-y-2">
+              <HeaderExport scenes={scenes} />
               {scenes.map((sc, i) => (
                 <Card key={sc.id} className="!p-3 space-y-2">
                   <div className="flex items-center gap-2"><span className="w-7 h-7 rounded-full bg-brand/25 text-brand-soft text-xs font-bold grid place-items-center">{i + 1}</span><span className="flex-1 text-xs text-zinc-400">~{estDur(sc, rate).toFixed(1)} s</span>

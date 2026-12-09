@@ -26,6 +26,11 @@ export const GEMINI_VOICES = [
 export const cleanKey = (v: unknown) => String(v ?? '').replace(/[\s\u200B-\u200D\u2060\uFEFF"'`]/g, '');
 const KEY_FIELDS = ['geminiKey', 'openaiKey', 'falKey', 'elevenKey', 'replicateKey', 'pexelsKey', 'pixabayKey'] as const;
 
+export type FreeProvider = 'kokoro' | 'chatterbox' | 'piper' | 'fish';
+export type VoiceProvider = 'eleven' | FreeProvider | 'device';
+export interface FreeVoiceCfg { url: string; token: string; voice: string }
+const emptyFree = (): Record<FreeProvider, FreeVoiceCfg> => ({ kokoro: { url: '', token: '', voice: 'ef_dora' }, chatterbox: { url: '', token: '', voice: '' }, piper: { url: '', token: '', voice: '' }, fish: { url: 'https://api.fish.audio/v1/tts', token: '', voice: '' } });
+
 export interface Settings {
   mode: 'local' | 'cloud';
   /** Proveedor de LLM para analizar ideas: auto = Gemini si hay clave, si no OpenAI */
@@ -37,6 +42,13 @@ export interface Settings {
   geminiModel: string;
   openaiModel: string;
   elevenVoice: string;
+  /** Motor de voz de «Locución» (independiente del motor del vídeo). */
+  voiceProvider: VoiceProvider;
+  elevenModel: string;
+  /** voice_id libre de ElevenLabs (vacío = voz premade elegida arriba). */
+  elevenVoiceId: string;
+  /** Endpoints gratuitos/abiertos configurados por el usuario (Kokoro, Chatterbox, Piper, Fish Audio). */
+  freeVoice: Record<FreeProvider, FreeVoiceCfg>;
   geminiTtsModel: string;
   replicateKey: string;
   pexelsKey: string;
@@ -55,7 +67,7 @@ export interface Settings {
 const KEY = 'avs.settings.v1';
 const DEFAULT: Settings = {
   mode: 'local', llmProvider: 'auto', geminiKey: '', openaiKey: '', falKey: '', elevenKey: '',
-  geminiModel: GEMINI_MODEL, openaiModel: 'gpt-4o-mini', elevenVoice: ELEVEN_DEFAULT, geminiTtsModel: 'gemini-2.5-flash-preview-tts',
+  geminiModel: GEMINI_MODEL, openaiModel: 'gpt-4o-mini', elevenVoice: ELEVEN_DEFAULT, voiceProvider: 'eleven', elevenModel: 'eleven_multilingual_v2', elevenVoiceId: '', freeVoice: emptyFree(), geminiTtsModel: 'gemini-2.5-flash-preview-tts',
   replicateKey: '', pexelsKey: '', pixabayKey: '', footage: 'auto', aiProvider: 'fal', aiMode: 't2v',
   falVideoModel: 'fal-ai/kling-video/v1.6/standard/text-to-video', falI2VModel: 'fal-ai/kling-video/v1.6/standard/image-to-video', falImageModel: 'fal-ai/flux/dev',
   repVideoModel: 'kwaivgi/kling-v1.6-standard', repImageModel: 'black-forest-labs/flux-schnell', grade: 'cine',
@@ -65,6 +77,7 @@ const normalize = (x: Settings): Settings => {
   if (!o.geminiModel || /^gemini-[12]\.\d+-flash(-lite)?(-latest)?$/.test(o.geminiModel.trim())) o.geminiModel = GEMINI_MODEL; // modelos retirados para claves nuevas
   if (!o.geminiTtsModel) o.geminiTtsModel = 'gemini-2.5-flash-preview-tts';
   o.geminiModel = o.geminiModel.trim(); o.openaiModel = (o.openaiModel || 'gpt-4o-mini').trim();
+  o.freeVoice = Object.fromEntries((Object.keys(emptyFree()) as FreeProvider[]).map((k) => [k, { ...emptyFree()[k], ...(o.freeVoice?.[k] ?? {}) }])) as Record<FreeProvider, FreeVoiceCfg>;
   return o;
 };
 let cur: Settings = (() => {

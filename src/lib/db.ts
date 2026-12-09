@@ -1,15 +1,15 @@
 import type { CustomStyle, VideoItem } from '../types';
 
 const DB = 'ai-video-studio';
-type Store = 'videos' | 'projects' | 'styles';
+type Store = 'videos' | 'projects' | 'styles' | 'voices';
 let dbp: Promise<IDBDatabase> | null = null;
 
 function open(): Promise<IDBDatabase> {
   if (!dbp) {
     dbp = new Promise((res, rej) => {
-      const r = indexedDB.open(DB, 1);
+      const r = indexedDB.open(DB, 2);
       r.onupgradeneeded = () => {
-        for (const s of ['videos', 'projects', 'styles']) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: 'id' });
+        for (const s of ['videos', 'projects', 'styles', 'voices']) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: 'id' });
       };
       r.onsuccess = () => res(r.result);
       r.onerror = () => rej(r.error);

@@ -4,6 +4,9 @@ import { Copy, Share2, Check, X, Play, Pause, Mic, FileText, Minus, Plus as Plus
 import { Btn, Card } from './ui';
 import { useApp } from '../store';
 import { getProject, type MScene } from '../lib/project';
+import VoiceEngine from './VoiceEngine';
+import VoiceStudio from './VoiceStudio';
+import { shareFile } from '../lib/voice';
 import { buildExport, copyText, fmtT, narrationOnly, plan, readSecs, shareText, videoPrompt, type ExportFmt } from '../lib/production';
 
 /** Botón de copiar con confirmación visual de 1,5 s. */
@@ -68,23 +71,28 @@ function Teleprompter({ scenes, rate, onClose }: { scenes: MScene[]; rate: numbe
     </div>, document.body);
 }
 
+/** Botón de cabecera del storyboard: abre «Exportar guion y prompts». */
+export function HeaderExport({ scenes }: { scenes: MScene[] }) { return <ProductionPanel scenes={scenes} only="export" />; }
+
 /** Acceso a Locución + Exportar guion y prompts dentro del storyboard. */
-export default function ProductionPanel({ scenes }: { scenes: MScene[] }) {
+export default function ProductionPanel({ scenes, only }: { scenes: MScene[]; only?: 'export' }) {
   const [view, setView] = useState<null | 'voice' | 'export' | 'tp'>(null); const [fmt, setFmt] = useState<ExportFmt>('markdown');
   const P = getProject(); const rate = P.style.rate; const empty = !scenes.length;
   const rows = plan(P, scenes).scenes; const total = rows.reduce((a, r) => a + r.read, 0);
   const title = plan(P, scenes).title;
+  const Outer: any = only ? 'div' : Card;
   return (
-    <Card className="space-y-2">
-      <div className="text-[12px] uppercase tracking-wider font-bold text-zinc-400">Producción móvil</div>
-      <div className="grid grid-cols-2 gap-2">
-        <Btn variant="soft" disabled={empty} className="text-sm" onClick={() => setView('voice')}><Mic size={16} /> Locución</Btn>
-        <Btn variant="soft" disabled={empty} className="text-sm" onClick={() => setView('export')}><FileText size={16} /> Exportar guion y prompts</Btn>
+    <Outer {...(only ? {} : { className: 'space-y-2' })}>
+      {!only && <div className="text-[12px] uppercase tracking-wider font-bold text-zinc-400">Producción móvil</div>}
+      <div className={only ? '' : 'grid grid-cols-2 gap-2'}>
+        {!only && <Btn variant="soft" disabled={empty} className="text-sm" onClick={() => setView('voice')}><Mic size={16} /> Locución</Btn>}
+        <Btn variant="soft" disabled={empty} className={only ? 'text-sm w-full' : 'text-sm'} onClick={() => setView('export')}><FileText size={16} /> Exportar guion y prompts</Btn>
       </div>
       {view === 'voice' && (
         <Sheet title="Locución" onClose={() => setView(null)}>
           <div className="text-xs text-zinc-400">Solo texto hablado · {rows.length} escenas · lectura total ~{fmtT(total)}</div>
-          {rows.map((r) => (<div key={r.n} className="rounded-2xl bg-ink-800 border border-white/5 p-3 space-y-1"><div className="flex items-center text-[11px] font-bold text-brand-soft"><span className="flex-1">ESCENA {r.n}{r.title ? ' · ' + r.title : ''}</span><span>~{Math.round(r.read)} s</span></div><p className="text-[15px] leading-relaxed select-text">{r.narration || <em className="text-zinc-500">(sin locución)</em>}</p></div>))}
+          <VoiceEngine compact />
+          <VoiceStudio scenes={scenes} onTeleprompter={() => setView('tp')} />
           <div className="flex gap-2"><CopyBtn get={() => narrationOnly(getProject(), scenes)} label="Copiar locución" done="Locución copiada" /><ShareBtn get={() => narrationOnly(getProject(), scenes)} title={`Locución · ${title}`} /></div>
           <Btn variant="primary" className="w-full" onClick={() => setView('tp')}><Play size={16} /> Modo Teleprompter</Btn>
         </Sheet>)}
@@ -92,9 +100,9 @@ export default function ProductionPanel({ scenes }: { scenes: MScene[] }) {
         <Sheet title="Exportar guion y prompts" onClose={() => setView(null)}>
           <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Formato">{([['text', 'Texto'], ['markdown', 'Markdown'], ['json', 'JSON']] as [ExportFmt, string][]).map(([k, l]) => <button key={k} role="radio" aria-checked={fmt === k} onClick={() => setFmt(k)} className={`min-h-[44px] rounded-full text-sm font-semibold border ${fmt === k ? 'bg-brand text-white border-brand' : 'bg-ink-800 border-white/10 text-zinc-300'}`}>{l}</button>)}</div>
           <pre className="text-[11px] leading-relaxed bg-ink-800 border border-white/5 rounded-2xl p-3 max-h-[45vh] overflow-auto whitespace-pre-wrap break-words select-text">{buildExport(P, scenes, fmt)}</pre>
-          <div className="flex gap-2"><CopyBtn get={() => buildExport(getProject(), scenes, fmt)} label="Copiar todo" done="Guion copiado" /><ShareBtn get={() => buildExport(getProject(), scenes, fmt)} title={`Guion y prompts · ${title}`} label="Compartir (Android)" /></div>
+          <div className="flex gap-2"><CopyBtn get={() => buildExport(getProject(), scenes, fmt)} label="Copiar todo" done="Guion copiado" /><ShareBtn get={() => buildExport(getProject(), scenes, fmt)} title={`Guion y prompts · ${title}`} label="Compartir (Android)" /><Btn variant="ghost" className="!min-h-[44px] text-xs flex-1" onClick={async () => { const t = buildExport(getProject(), scenes, fmt); await shareFile(new Blob([t], { type: fmt === 'json' ? 'application/json' : 'text/plain' }), `guion_${(title || 'storyboard').replace(/[^\p{L}\p{N}]+/gu, '_').slice(0, 30)}.${fmt === 'json' ? 'json' : fmt === 'markdown' ? 'md' : 'txt'}`, title); }}>Compartir archivo</Btn></div>
         </Sheet>)}
-      {view === 'tp' && <Teleprompter scenes={scenes} rate={rate} onClose={() => setView('voice')} />}
-    </Card>
+      {view === 'tp' && <Teleprompter scenes={scenes} rate={rate} onClose={() => setView(only ? null : 'voice')} />}
+    </Outer>
   );
 }
