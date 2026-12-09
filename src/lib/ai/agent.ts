@@ -7,6 +7,12 @@ import { containsForbidden, localHumanize, stripForbidden } from "./humanize";
 import { buildPrompt } from "./prompts";
 import { AIConfig, callLLM, extractJSON, transcribeAudio } from "./providers";
 
+/**
+ * Razonamiento activo solo en auditorías y análisis viral; el resto de skills
+ * (redacción directa, extracción, plan, transcripción) van con thinkingBudget 0 para responder más rápido.
+ */
+export const THINKING_SKILLS = new Set<SkillId>(["profile_audit", "monthly_audit", "outlier_analyze", "outlier_adapt"]);
+
 /** Ejecuta una skill: LLM real si hay clave, generador demo si no. */
 export async function runSkill(cfg: AIConfig, skill: SkillId, input: Record<string, any>, ctx: AgentContext): Promise<any> {
   if (skill === "transcribe") return { transcript: await transcribeAudio(cfg, { mime: input.mime, data: input.data }) };
@@ -18,7 +24,7 @@ export async function runSkill(cfg: AIConfig, skill: SkillId, input: Record<stri
     return runDemo(skill, input, ctx);
   }
   const p = buildPrompt(skill, input, ctx);
-  const raw = await callLLM(cfg, { system: p.system, user: p.user, temperature: p.temperature, images: Array.isArray(input.images) ? input.images : undefined });
+  const raw = await callLLM(cfg, { system: p.system, user: p.user, temperature: p.temperature, thinking: THINKING_SKILLS.has(skill), images: Array.isArray(input.images) ? input.images : undefined });
   return extractJSON(raw);
 }
 
@@ -49,6 +55,7 @@ const STEPS: Pick<PipelineStep, "id" | "label">[] = [
 export async function runPipeline(cfg: AIConfig, input: Record<string, any>, ctx: AgentContext, hooks: PipelineHooks): Promise<PipelineResult> {
   const steps: Record<string, PipelineStep> = Object.fromEntries(STEPS.map((s) => [s.id, { ...s, status: "pending" as const }]));
   const set = (id: string, status: PipelineStep["status"], detail?: string) => {
+    if (cfg.signal?.aborted) return;
     steps[id] = { ...steps[id], status, detail };
     hooks.onStep(steps[id]);
   };
@@ -57,6 +64,7 @@ export async function runPipeline(cfg: AIConfig, input: Record<string, any>, ctx
 
   const idea = String(input.idea ?? "").trim();
   if (!idea) throw new Error("Escribe una idea o elige un outlier para lanzar el flujo.");
+  const alive = () => { if (cfg.signal?.aborted) throw new Error("Generación cancelada"); };
   set("idea", "done", input.outlier ? `Outlier: ${String(input.outlier).slice(0, 80)}` : idea.slice(0, 80));
 
   // 2) Guion de reel
@@ -86,9 +94,13 @@ export async function runPipeline(cfg: AIConfig, input: Record<string, any>, ctx
     set("rewrite", "done", `Hook final ${score}/10 tras ${attempts.length - 1} reescritura(s)`);
   }
 
-  // 4) Humanizador
+  // 4-5) Humanizador y Caption SEO en paralelo: el caption no necesita esperar al guion humanizado.
+  alive();
   set("human", "running");
+  set("caption", "running");
   const reelText = reelToText(reel);
+  const captionPromise = runSkill(cfg, "caption", { topic: idea, script: reelText }, ctx);
+  captionPromise.catch(() => {}); // evita «unhandled rejection» si falla antes de await
   let hum = await runSkill(cfg, "human", { text: reelText, must_avoid: forbidden }, ctx);
   let humanized = String(hum.text ?? reelText);
   let changes: string[] = Array.isArray(hum.changes) ? hum.changes : [];
@@ -104,9 +116,7 @@ export async function runPipeline(cfg: AIConfig, input: Record<string, any>, ctx
   if (containsForbidden(humanized, forbidden).length) humanized = stripForbidden(humanized, forbidden);
   set("human", "done", `${changes.length} ajuste(s)`);
 
-  // 5) Caption SEO
-  set("caption", "running");
-  const caption = await runSkill(cfg, "caption", { topic: idea, script: humanized }, ctx);
+  const caption = await captionPromise;
   for (const k of ["hook", "body", "cta", "full"] as const) if (typeof caption[k] === "string") caption[k] = stripForbidden(caption[k], forbidden);
   set("caption", "done", "Caption SEO generado");
 

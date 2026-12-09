@@ -9,6 +9,10 @@ export interface AIConfig {
   demo: boolean;
   /** Se invoca cuando una llamada se resolvió con el modelo secundario (fallback). */
   onNotice?: (n: ModelNotice) => void;
+  /** Cancelación externa (botón «Cancelar»). */
+  signal?: AbortSignal;
+  /** Texto de fase para la UI (reintento, cambio de modelo…). */
+  onPhase?: (text: string) => void;
 }
 
 export const DEFAULT_MODELS: Record<Provider, string> = {
@@ -28,11 +32,16 @@ export function geminiFallbackModel(model: string): string {
   return model === "gemini-3.8-flash" ? "gemini-4-neon" : model === "gemini-4-neon" ? "gemini-3.8-flash" : "gemini-3.8-flash";
 }
 
-export const GEMINI_TIMEOUT_MS = 15_000;
+export const GEMINI_TIMEOUT_MS = 20_000;
+/** Otros proveedores: tope por petición. */
+export const OTHER_TIMEOUT_MS = 45_000;
 export const GEMINI_RETRY_DELAY_MS = 1_500;
 
+/** Modelos que rechazaron thinkingConfig (no se vuelve a enviar). */
+const NO_THINKING_CFG = new Set<string>();
+
 export class ProviderError extends Error {
-  constructor(message: string, public status: number | "timeout" | "network") { super(message); }
+  constructor(message: string, public status: number | "timeout" | "network" | "aborted") { super(message); }
 }
 
 export function getAIConfig(): AIConfig {
@@ -43,24 +52,45 @@ export function getAIConfig(): AIConfig {
 }
 
 export interface LLMImage { mime: string; data: string } // base64 sin prefijo
-export interface LLMCall { system: string; user: string; temperature?: number; images?: LLMImage[] }
+export interface LLMCall {
+  system: string;
+  user: string;
+  temperature?: number;
+  images?: LLMImage[];
+  /** false = desactiva el razonamiento (thinkingBudget 0) para respuestas rápidas. */
+  thinking?: boolean;
+}
 
-async function http(url: string, init: RequestInit, timeoutMs?: number): Promise<any> {
-  const ctrl = timeoutMs ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+async function http(url: string, init: RequestInit, timeoutMs?: number, external?: AbortSignal): Promise<any> {
+  if (external?.aborted) throw new ProviderError("Generación cancelada", "aborted");
+  const ctrl = new AbortController();
+  const onAbort = () => ctrl.abort();
+  external?.addEventListener("abort", onAbort, { once: true });
+  let timedOut = false;
+  const timer = timeoutMs ? setTimeout(() => { timedOut = true; ctrl.abort(); }, timeoutMs) : null;
   let res: Response;
   try {
-    res = await fetch(url, { ...init, signal: ctrl?.signal });
+    res = await fetch(url, { ...init, signal: ctrl.signal });
   } catch (e: any) {
-    if (e?.name === "AbortError") throw new ProviderError(`El proveedor IA tardó más de ${Math.round(timeoutMs! / 1000)} s`, "timeout");
+    if (external?.aborted) throw new ProviderError("Generación cancelada", "aborted");
+    if (timedOut || e?.name === "AbortError") throw new ProviderError(`El proveedor IA tardó más de ${Math.round((timeoutMs ?? 0) / 1000)} s`, "timeout");
     throw new ProviderError(`Sin conexión con el proveedor IA: ${e?.message ?? e}`, "network");
-  } finally { if (timer) clearTimeout(timer); }
+  } finally {
+    if (timer) clearTimeout(timer);
+    external?.removeEventListener("abort", onAbort);
+  }
   const text = await res.text();
   if (!res.ok) throw new ProviderError(`Proveedor IA (${res.status}): ${text.slice(0, 300)}`, res.status);
   try { return JSON.parse(text); } catch { throw new ProviderError("Respuesta no JSON del proveedor IA", 502); }
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(new ProviderError("Generación cancelada", "aborted"));
+    const t = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
+    const onAbort = () => { clearTimeout(t); reject(new ProviderError("Generación cancelada", "aborted")); };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 const isTransient = (e: unknown) => e instanceof ProviderError && (e.status === 503 || e.status === 429 || e.status === "timeout");
 // 404 = el ID de modelo no existe (p. ej. un ID personalizado erróneo): se pasa directo al secundario.
 const shouldFallback = (e: unknown) => isTransient(e) || (e instanceof ProviderError && e.status === 404);
@@ -76,28 +106,31 @@ async function geminiResilient<T>(cfg: AIConfig, run: (model: string) => Promise
   } catch (e1) {
     if (!shouldFallback(e1)) throw e1;
     if (isTransient(e1)) {
-      await sleep(GEMINI_RETRY_DELAY_MS);
+      cfg.onPhase?.("El modelo está saturado · reintentando…");
+      await sleep(GEMINI_RETRY_DELAY_MS, cfg.signal);
       try { return await run(primary); } catch (e2) { if (!shouldFallback(e2)) throw e2; }
     }
     const secondary = geminiFallbackModel(primary);
     if (secondary === primary) throw e1;
+    cfg.onPhase?.(`Cambiando al modelo ${secondary}…`);
     try {
       const out = await run(secondary);
       cfg.onNotice?.({ model: secondary, primary });
       return out;
     } catch (e3) {
+      if (e3 instanceof ProviderError && e3.status === "aborted") throw e3;
       throw new ProviderError(`Gemini no disponible (${primary} y ${secondary}): ${(e3 as Error).message}`, (e3 as ProviderError).status ?? 503);
     }
   }
 }
 
 /** Llama al LLM configurado y devuelve el texto bruto de la respuesta. */
-export async function callLLM(cfg: AIConfig, { system, user, temperature = 0.8, images = [] }: LLMCall): Promise<string> {
+export async function callLLM(cfg: AIConfig, { system, user, temperature = 0.8, images = [], thinking = true }: LLMCall): Promise<string> {
   if (!cfg.apiKey) throw new Error("AI_API_KEY no configurada");
   if (cfg.provider === "gemini") {
     const key = cfg.apiKey;
     const timeout = images.length ? GEMINI_TIMEOUT_MS * 2 : GEMINI_TIMEOUT_MS; // las capturas tardan más en procesarse
-    return geminiResilient(cfg, async (model) => {
+    const post = async (model: string, withThinkingOff: boolean) => {
       const data = await http(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
         {
@@ -106,14 +139,28 @@ export async function callLLM(cfg: AIConfig, { system, user, temperature = 0.8, 
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: system }] },
             contents: [{ role: "user", parts: [{ text: user }, ...images.map((i) => ({ inlineData: { mimeType: i.mime, data: i.data } }))] }],
-            generationConfig: { temperature, responseMimeType: "application/json" },
+            generationConfig: {
+              temperature,
+              responseMimeType: "application/json", // JSON directo: sin explicaciones ni bloques markdown
+              ...(withThinkingOff ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+            },
           }),
         },
-        timeout
+        timeout,
+        cfg.signal
       );
       const parts = data?.candidates?.[0]?.content?.parts;
       if (!parts) throw new ProviderError("Gemini no devolvió contenido", 502);
-      return parts.map((p: any) => p.text ?? "").join("");
+      // Si el modelo devolviera partes de razonamiento, se descartan.
+      return parts.filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("");
+    };
+    return geminiResilient(cfg, async (model) => {
+      const off = thinking === false && !NO_THINKING_CFG.has(model);
+      try { return await post(model, off); } catch (e) {
+        // Algún modelo puede rechazar thinkingBudget: se recuerda y se reintenta sin esa opción.
+        if (off && e instanceof ProviderError && e.status === 400 && /think/i.test(e.message)) { NO_THINKING_CFG.add(model); return post(model, false); }
+        throw e;
+      }
     });
   }
   if (cfg.provider === "openai") {
@@ -129,7 +176,7 @@ export async function callLLM(cfg: AIConfig, { system, user, temperature = 0.8, 
           { role: "user", content: images.length ? [{ type: "text", text: user }, ...images.map((i) => ({ type: "image_url", image_url: { url: `data:${i.mime};base64,${i.data}` } }))] : user },
         ],
       }),
-    });
+    }, OTHER_TIMEOUT_MS, cfg.signal);
     return data?.choices?.[0]?.message?.content ?? "";
   }
   const data = await http("https://api.anthropic.com/v1/messages", {
@@ -142,7 +189,7 @@ export async function callLLM(cfg: AIConfig, { system, user, temperature = 0.8, 
       system,
       messages: [{ role: "user", content: images.length ? [...images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mime, data: i.data } })), { type: "text", text: user }] : user }],
     }),
-  });
+  }, OTHER_TIMEOUT_MS, cfg.signal);
   return (data?.content ?? []).map((b: any) => b.text ?? "").join("");
 }
 
@@ -169,7 +216,7 @@ export async function transcribeAudio(cfg: AIConfig, audio: { mime: string; data
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Transcribe literalmente este audio en su idioma original. Devuelve solo la transcripción, sin comentarios." }, { inlineData: { mimeType: audio.mime.split(";")[0], data: audio.data } }] }] }),
-      }, GEMINI_TIMEOUT_MS * 2);
+      }, GEMINI_TIMEOUT_MS * 2, cfg.signal);
       return (data?.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join("").trim();
     });
   }

@@ -5,7 +5,7 @@ import { PROFILE_RUBRIC } from "./rubric";
 
 export interface Prompt { system: string; user: string; temperature?: number }
 
-function brandBlock(ctx: AgentContext): string {
+function brandBlock(ctx: AgentContext, withRecent = true): string {
   const b = ctx.brand;
   const brand = b
     ? `MEMORIA DE MARCA
@@ -16,16 +16,29 @@ function brandBlock(ctx: AgentContext): string {
 - Pilares de contenido: ${(b.content_pillars ?? []).join(" | ") || "—"}
 - PALABRAS PROHIBIDAS (nunca las uses): ${(b.forbidden_words ?? []).join(", ") || "ninguna"}`
     : "MEMORIA DE MARCA: aún no configurada. Usa un tono cercano y genérico y sugiere completar el setup de marca.";
-  const recent = ctx.recent.length
+  const recent = withRecent && ctx.recent.length
     ? "\nÚLTIMOS TRABAJOS (evita repetir ángulos, hooks y temas; mantén coherencia):\n" +
       ctx.recent.map((r, i) => `${i + 1}. [${r.kind}] ${r.title} — ${r.summary}`).join("\n")
     : "";
   return brand + recent;
 }
 
+const JSON_RULE = `Respondes EXCLUSIVAMENTE con un único objeto JSON válido y compacto (sin markdown, sin explicaciones ni texto fuera del JSON) que cumpla el esquema indicado.`;
+
+/** Skills de redacción: incluyen estilo y lista anti-clichés. */
 const BASE = `Eres IG Agent Studio, un estratega y copywriter de Instagram de nivel senior. Escribes en español natural, concreto y sin relleno.
-Respondes EXCLUSIVAMENTE con un único objeto JSON válido (sin markdown, sin texto fuera del JSON) que cumpla el esquema indicado.
+${JSON_RULE}
 Prohibido el tono genérico de IA. Evita estos clichés: ${CLICHE_LIST_FOR_PROMPT.join("; ")}.`;
+
+/** Skills de extracción/análisis: prompt mínimo (sin marca ni lista de clichés). */
+const BASE_LITE = `Eres IG Agent Studio, analista de datos de Instagram. ${JSON_RULE}`;
+
+/** Sin memoria de marca: extracción pura de datos. */
+const NO_BRAND = new Set<SkillId>(["outlier_parse", "outlier_vision", "profile_vision"]);
+/** Sin «últimos trabajos»: no necesitan evitar repeticiones. */
+const NO_RECENT = new Set<SkillId>(["human", "comment", "reply", "dm", "outlier_parse", "outlier_vision", "profile_vision", "outlier_analyze", "outlier_adapt"]);
+/** Análisis (no redacción): usan el prompt ligero. */
+const LITE_BASE = new Set<SkillId>(["profile_audit", "monthly_audit", "outlier_parse", "outlier_vision", "profile_vision"]);
 
 const HOOK_SCORE_RULES = `Puntuación del hook (1-10): +2 abre un bucle de curiosidad o promesa concreta, +2 es específico (cifra, plazo, nombre), +2 habla directo al espectador ("tú"), +2 cabe en ≤ 12 palabras / 3 s, +1 tensión o contraste, +1 coherente con la oferta. Sé estricto: un hook genérico no pasa de 6.`;
 
@@ -41,8 +54,10 @@ const REEL_SCHEMA = `{
 }`;
 
 export function buildPrompt(skill: SkillId, input: Record<string, any>, ctx: AgentContext): Prompt {
-  const brand = brandBlock(ctx);
-  const sys = (extra: string) => `${BASE}\n\n${brand}\n\n${extra}`;
+  // Contexto selectivo: solo marca (+ recientes si aportan) y las instrucciones de la skill activa.
+  const brand = NO_BRAND.has(skill) ? "" : brandBlock(ctx, !NO_RECENT.has(skill));
+  const base = LITE_BASE.has(skill) ? BASE_LITE : BASE;
+  const sys = (extra: string) => [base, brand, extra].filter(Boolean).join("\n\n");
 
   switch (skill) {
     case "reel":
@@ -105,7 +120,7 @@ export function buildPrompt(skill: SkillId, input: Record<string, any>, ctx: Age
       };
     case "outlier_parse":
       return {
-        system: `${BASE}\nSKILL: Parser de texto libre → datos estructurados de cuentas referentes.\nEsquema JSON: {"accounts":[{"handle":"@cuenta","reels":[{"topic":"tema del reel","views":número entero}]}]}\nConvierte "12k"→12000, "1,2M"→1200000. Si no hay tema, usa "Reel N". No inventes datos.`,
+        system: `${BASE_LITE}\nSKILL: Parser de texto libre → datos estructurados de cuentas referentes.\nEsquema JSON: {"accounts":[{"handle":"@cuenta","reels":[{"topic":"tema del reel","views":número entero}]}]}\nConvierte "12k"→12000, "1,2M"→1200000. Si no hay tema, usa "Reel N". No inventes datos.`,
         user: `Texto:\n"""\n${input.text}\n"""`,
         temperature: 0.1,
       };
@@ -121,13 +136,13 @@ export function buildPrompt(skill: SkillId, input: Record<string, any>, ctx: Age
       };
     case "outlier_vision":
       return {
-        system: `${BASE}\nSKILL: Lector de capturas de Instagram. Recibes 1 o más capturas de perfiles/reels (pestaña Reels o cuadrícula con contadores de visualizaciones). Extrae SOLO lo que se ve; no inventes.\nEsquema JSON: {"accounts":[{"handle":"@cuenta","reels":[{"topic":"descripción corta del reel (o 'Reel N' si no se ve)","views":número entero}]}]}\nConvierte "12,5 mil"/"12.5K"→12500 y "1,2 M"→1200000. Si el @ no se ve, usa "@cuenta_captura".`,
+        system: `${BASE_LITE}\nSKILL: Lector de capturas de Instagram. Recibes 1 o más capturas de perfiles/reels (pestaña Reels o cuadrícula con contadores de visualizaciones). Extrae SOLO lo que se ve; no inventes.\nEsquema JSON: {"accounts":[{"handle":"@cuenta","reels":[{"topic":"descripción corta del reel (o 'Reel N' si no se ve)","views":número entero}]}]}\nConvierte "12,5 mil"/"12.5K"→12500 y "1,2 M"→1200000. Si el @ no se ve, usa "@cuenta_captura".`,
         user: "Extrae las cuentas y las visualizaciones de cada reel visibles en las capturas.",
         temperature: 0.1,
       };
     case "profile_vision":
       return {
-        system: `${BASE}\nSKILL: Lector de capturas de perfil de Instagram. Extrae SOLO lo visible; deja "" lo que no se vea.\nEsquema JSON: {"name":"campo nombre","handle":"@usuario","bio":"bio completa con saltos de línea","link":"enlace","highlights":"nombres de las destacadas separados por coma"}`,
+        system: `${BASE_LITE}\nSKILL: Lector de capturas de perfil de Instagram. Extrae SOLO lo visible; deja "" lo que no se vea.\nEsquema JSON: {"name":"campo nombre","handle":"@usuario","bio":"bio completa con saltos de línea","link":"enlace","highlights":"nombres de las destacadas separados por coma"}`,
         user: "Extrae los datos del perfil de las capturas.",
         temperature: 0.1,
       };

@@ -122,15 +122,53 @@ export function localAIConfig(st: EngineSettings): AIConfig {
   return { provider: st.provider, apiKey: null, model: "", demo: true };
 }
 
+export type ActivityEvent =
+  | { type: "start"; id: number; skill: string }
+  | { type: "phase"; id: number; text: string }
+  | { type: "end"; id: number };
+
+/** Tope total de una petición en modo servidor (el servidor puede reintentar y cambiar de modelo). */
+const SERVER_TIMEOUT_MS = 50_000;
+export const CANCELLED = "Generación cancelada";
+
+const STEP_PHASE: Record<string, (d?: string) => string> = {
+  reel: () => "Escribiendo el guion y puntuando el hook…",
+  rewrite: (d) => `Reescribiendo el hook (<8)${d ? " · " + d : ""}…`,
+  human: () => "Humanizando y redactando el caption SEO…",
+  caption: () => "Humanizando y redactando el caption SEO…",
+};
+
 export class AgentClient {
   /** Aviso discreto cuando respondió el modelo secundario. */
   notify: ((n: ModelNotice) => void) | null = null;
+  /** Eventos de actividad para el indicador de progreso. */
+  onActivity: ((e: ActivityEvent) => void) | null = null;
+  private controllers = new Map<number, AbortController>();
+  private seq = 0;
 
   constructor(
     private getToken: () => Promise<string | null>,
     private getContext: () => Promise<AgentContext>,
     private getSettings: () => EngineSettings
   ) {}
+
+  /** Aborta todas las generaciones en curso (botón «Cancelar»). */
+  cancelAll() {
+    this.controllers.forEach((c) => c.abort());
+  }
+
+  private async track<T>(skill: string, fn: (ac: AbortController, id: number, phase: (t: string) => void) => Promise<T>): Promise<T> {
+    const id = ++this.seq;
+    const ac = new AbortController();
+    this.controllers.set(id, ac);
+    this.onActivity?.({ type: "start", id, skill });
+    try {
+      return await fn(ac, id, (text) => this.onActivity?.({ type: "phase", id, text }));
+    } finally {
+      this.controllers.delete(id);
+      this.onActivity?.({ type: "end", id });
+    }
+  }
 
   private async headers() {
     const h: Record<string, string> = { "Content-Type": "application/json" };
@@ -141,12 +179,11 @@ export class AgentClient {
 
   /** ¿El agente se ejecuta en el dispositivo (BYOK / demo) en lugar de en un servidor? */
   private get onDevice() {
-    const st = this.getSettings();
-    return st.mode !== "server";
+    return this.getSettings().mode !== "server";
   }
 
-  private deviceConfig(): AIConfig {
-    return { ...localAIConfig(this.getSettings()), onNotice: (n) => this.notify?.(n) };
+  private deviceConfig(ac: AbortController, phase: (t: string) => void): AIConfig {
+    return { ...localAIConfig(this.getSettings()), onNotice: (n) => this.notify?.(n), signal: ac.signal, onPhase: phase };
   }
 
   private url() {
@@ -160,52 +197,77 @@ export class AgentClient {
     }
   }
 
+  /** fetch con cancelación del usuario y tope de tiempo; traduce los abortos a mensajes claros. */
+  private async serverFetch(ac: AbortController, body: AgentRequest): Promise<Response> {
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; ac.abort(); }, SERVER_TIMEOUT_MS);
+    try {
+      return await fetch(this.url(), { method: "POST", headers: await this.headers(), body: JSON.stringify(body), signal: ac.signal });
+    } catch (e: any) {
+      if (e?.name === "AbortError") throw new Error(timedOut ? `El servidor tardó más de ${SERVER_TIMEOUT_MS / 1000} s. Reintenta.` : CANCELLED);
+      throw e;
+    } finally { clearTimeout(timer); }
+  }
+
   async run<T = any>(skill: AgentRequest["skill"], input: Record<string, any>): Promise<T> {
-    if (this.onDevice) return (await runSkill(this.deviceConfig(), skill as any, input, await this.getContext())) as T;
-    this.checkServer();
-    const body: AgentRequest = { skill, input };
-    if (isLocalMode) body.context = await this.getContext();
-    const res = await fetch(this.url(), { method: "POST", headers: await this.headers(), body: JSON.stringify(body) });
-    const json = await res.json().catch(() => ({ ok: false, error: "Respuesta inválida del servidor" }));
-    if (!res.ok || !json.ok) throw new Error(json.error || `Error ${res.status}`);
-    if (json.notice) this.notify?.(json.notice);
-    return json.data as T;
+    return this.track(skill, async (ac, _id, phase) => {
+      if (this.onDevice) return (await runSkill(this.deviceConfig(ac, phase), skill as any, input, await this.getContext())) as T;
+      this.checkServer();
+      const body: AgentRequest = { skill, input };
+      if (isLocalMode) body.context = await this.getContext();
+      const res = await this.serverFetch(ac, body);
+      const json = await res.json().catch(() => ({ ok: false, error: "Respuesta inválida del servidor" }));
+      if (!res.ok || !json.ok) throw new Error(json.error || `Error ${res.status}`);
+      if (json.notice) this.notify?.(json.notice);
+      return json.data as T;
+    });
   }
 
   /** Flujo completo con eventos de progreso (streaming NDJSON en modo servidor). */
   async pipeline(input: Record<string, any>, onEvent: (e: PipelineEvent) => void): Promise<void> {
-    if (this.onDevice) {
-      const cfg = this.deviceConfig();
-      const result = await runPipeline(cfg, input, await this.getContext(), { onStep: (step) => onEvent({ type: "step", step }) });
-      onEvent({ type: "done", result, demo: cfg.demo, provider: cfg.demo ? "demo" : cfg.provider });
-      return;
-    }
-    this.checkServer();
-    const body: AgentRequest = { skill: "pipeline", input };
-    if (isLocalMode) body.context = await this.getContext();
-    const res = await fetch(this.url(), { method: "POST", headers: await this.headers(), body: JSON.stringify(body) });
-    if (!res.ok) {
-      const j = await res.json().catch(() => ({}));
-      throw new Error(j.error || `Error ${res.status}`);
-    }
-    const emit = (line: string) => {
-      const l = line.trim();
-      if (!l) return;
-      const ev = JSON.parse(l);
-      if (ev.type === "notice") this.notify?.(ev); else onEvent(ev);
-    };
-    // CapacitorHttp (nativo) no expone streaming: se procesa el cuerpo completo al terminar.
-    if (!res.body) { (await res.text()).split("\n").forEach(emit); return; }
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let buf = "";
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      let nl: number;
-      while ((nl = buf.indexOf("\n")) >= 0) { emit(buf.slice(0, nl)); buf = buf.slice(nl + 1); }
-    }
-    emit(buf);
+    return this.track("pipeline", async (ac, _id, phase) => {
+      const forward = (e: PipelineEvent) => {
+        if (e.type === "step" && e.step.status === "running" && STEP_PHASE[e.step.id]) phase(STEP_PHASE[e.step.id](e.step.detail));
+        onEvent(e);
+      };
+      if (this.onDevice) {
+        const cfg = this.deviceConfig(ac, phase);
+        const result = await runPipeline(cfg, input, await this.getContext(), { onStep: (step) => forward({ type: "step", step }) });
+        forward({ type: "done", result, demo: cfg.demo, provider: cfg.demo ? "demo" : cfg.provider });
+        return;
+      }
+      this.checkServer();
+      const body: AgentRequest = { skill: "pipeline", input };
+      if (isLocalMode) body.context = await this.getContext();
+      const res = await this.serverFetch(ac, body);
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(j.error || `Error ${res.status}`);
+      }
+      const emit = (line: string) => {
+        const l = line.trim();
+        if (!l) return;
+        const ev = JSON.parse(l);
+        if (ev.type === "notice") this.notify?.(ev); else forward(ev);
+      };
+      // CapacitorHttp (nativo) no expone streaming: se procesa el cuerpo completo al terminar.
+      if (!res.body) { (await res.text()).split("\n").forEach(emit); return; }
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let nl: number;
+          while ((nl = buf.indexOf("\n")) >= 0) { emit(buf.slice(0, nl)); buf = buf.slice(nl + 1); }
+        }
+      } catch (e: any) {
+        if (e?.name === "AbortError") throw new Error(CANCELLED);
+        throw e;
+      }
+      emit(buf);
+    });
   }
 }

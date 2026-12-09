@@ -38,6 +38,7 @@ export async function POST(req: NextRequest) {
   if (skill !== "pipeline" && !SKILLS.includes(skill as SkillId)) return Response.json({ ok: false, error: `Skill desconocida: ${skill}` }, { status: 400, headers: CORS });
 
   const cfg = getAIConfig();
+  cfg.signal = req.signal; // si el cliente cancela, se corta la llamada al proveedor
   let notice: { model: string; primary: string } | undefined;
   const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
 

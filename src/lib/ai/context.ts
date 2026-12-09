@@ -14,6 +14,8 @@ export function userClient(token: string): SupabaseClient {
 }
 
 const AUDIT_SKILLS = new Set(["profile_audit", "monthly_audit"]);
+/** Skills que no usan «últimos trabajos»: se ahorra esa consulta. */
+const NO_RECENT = new Set(["human", "comment", "reply", "dm", "outlier_parse", "outlier_vision", "profile_vision", "outlier_analyze", "outlier_adapt", "transcribe"]);
 
 function summarize(raw: any, kind: string): string {
   if (!raw) return "";
@@ -34,24 +36,29 @@ export async function loadContext(token: string, skill: string): Promise<{ ctx: 
   if (uerr || !u.user) throw new AuthError("Sesión no válida");
   const userId = u.user.id;
 
-  const { data: brand } = await sb.from("brand_profiles").select("*").eq("user_id", userId).maybeSingle();
-  let recent: AgentContext["recent"] = [];
-  if (AUDIT_SKILLS.has(skill)) {
-    const { data } = await sb
-      .from("account_audits")
-      .select("audit_type,score,ai_diagnosis,created_at")
-      .eq("user_id", userId)
-      .eq("audit_type", skill === "profile_audit" ? "profile" : "monthly_metrics")
-      .order("created_at", { ascending: false })
-      .limit(3);
-    recent = (data ?? []).map((a: any) => ({ kind: a.audit_type, title: `Auditoría ${a.score ?? "?"}/100`, summary: String(a.ai_diagnosis?.summary ?? a.ai_diagnosis?.diagnosis ?? "").slice(0, 160), created_at: a.created_at }));
-  } else {
-    const typeFilter: Record<string, string> = { reel: "reel", hook_rewrite: "reel", carousel: "carousel", story: "story", caption: "caption", dm: "dm", comment: "comment", pipeline: "reel" };
+  // Marca y recientes se consultan en paralelo (los builders de supabase son lazy: se lanzan con Promise.all).
+  const fetchRecent = async (): Promise<AgentContext["recent"]> => {
+    if (NO_RECENT.has(skill)) return []; // sin consulta extra
+    if (AUDIT_SKILLS.has(skill)) {
+      const { data } = await sb
+        .from("account_audits")
+        .select("audit_type,score,ai_diagnosis,created_at")
+        .eq("user_id", userId)
+        .eq("audit_type", skill === "profile_audit" ? "profile" : "monthly_metrics")
+        .order("created_at", { ascending: false })
+        .limit(3);
+      return (data ?? []).map((a: any) => ({ kind: a.audit_type, title: `Auditoría ${a.score ?? "?"}/100`, summary: String(a.ai_diagnosis?.summary ?? a.ai_diagnosis?.diagnosis ?? "").slice(0, 160), created_at: a.created_at }));
+    }
+    const typeFilter: Record<string, string> = { reel: "reel", hook_rewrite: "reel", carousel: "carousel", story: "story", caption: "caption", pipeline: "reel" };
     let q = sb.from("content_library").select("skill_type,title,raw_output,created_at").eq("user_id", userId).order("created_at", { ascending: false }).limit(3);
     if (typeFilter[skill]) q = q.eq("skill_type", typeFilter[skill]);
     const { data } = await q;
-    recent = (data ?? []).map((c: any) => ({ kind: c.skill_type, title: c.title, summary: summarize(c.raw_output, c.skill_type), created_at: c.created_at }));
-  }
+    return (data ?? []).map((c: any) => ({ kind: c.skill_type, title: c.title, summary: summarize(c.raw_output, c.skill_type), created_at: c.created_at }));
+  };
+  const [{ data: brand }, recent] = await Promise.all([
+    sb.from("brand_profiles").select("*").eq("user_id", userId).maybeSingle(),
+    fetchRecent(),
+  ]);
   return { ctx: { brand: (brand as BrandProfile) ?? null, recent }, userId };
 }
 

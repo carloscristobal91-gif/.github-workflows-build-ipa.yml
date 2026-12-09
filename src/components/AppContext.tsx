@@ -5,6 +5,7 @@ import { haptic } from "@/lib/native";
 import { defaultSettings, effectiveBase, EngineSettings, loadSettings, saveSettings } from "@/lib/settings";
 import { DEFAULT_MODELS } from "@/lib/ai/providers";
 import { AgentClient, createStore, isLocalMode, Store, supabase } from "@/lib/store";
+import ActivityBar, { Activity } from "./ActivityBar";
 import EngineSettingsSheet from "./EngineSettingsSheet";
 import type { AgentContext, BrandProfile, ContentItem, ContentStatus, SkillType } from "@/lib/types";
 import { copyText } from "@/lib/utils";
@@ -49,6 +50,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [activities, setActivities] = useState<Activity[]>([]);
   const toastId = useRef(0);
 
   useEffect(() => {
@@ -83,7 +85,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const toast = useCallback((msg: string, kind: Toast["kind"] = "ok") => {
     const id = ++toastId.current;
-    setToasts((t) => [...t.slice(-2), { id, msg, kind }]);
+    // Una cancelación del usuario no es un error.
+    const k = msg === "Generación cancelada" ? "info" : kind;
+    setToasts((t) => [...t.slice(-2), { id, msg, kind: k }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2600);
   }, []);
 
@@ -116,6 +120,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => { agent.notify = null; };
   }, [agent, toast]);
 
+  // Indicador de progreso de las generaciones (fases dinámicas + Cancelar).
+  useEffect(() => {
+    agent.onActivity = (e) => {
+      setActivities((list) =>
+        e.type === "start" ? [...list, { id: e.id, skill: e.skill, startedAt: Date.now() }]
+        : e.type === "phase" ? list.map((x) => (x.id === e.id ? { ...x, override: e.text } : x))
+        : list.filter((x) => x.id !== e.id)
+      );
+    };
+    return () => { agent.onActivity = null; };
+  }, [agent]);
+
   const bump = useCallback(() => setDataVersion((v) => v + 1), []);
 
   const saveContent: Ctx["saveContent"] = useCallback(async (p) => {
@@ -136,8 +152,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   return (
     <C.Provider value={{ session, authReady, store, agent, brand, setBrand, agentInfo, toast, copy, saveContent, dataVersion, bump, signOut, settings, updateSettings, openSettings: () => setSettingsOpen(true) }}>
       {children}
+      <ActivityBar activities={activities} onCancel={() => agent.cancelAll()} />
       <EngineSettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
-      <div className="pointer-events-none fixed inset-x-0 z-[60] flex flex-col items-center gap-2 px-4" style={{ bottom: "calc(6rem + var(--sab))" }} aria-live="polite">
+      <div className="pointer-events-none fixed inset-x-0 z-[60] flex flex-col items-center gap-2 px-4" style={{ bottom: "calc(9.5rem + var(--sab))" }} aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className={`animate-slide-up pointer-events-auto rounded-full px-4 py-2.5 text-sm font-medium shadow-lg ${t.kind === "err" ? "bg-red-600 text-white" : t.kind === "info" ? "bg-ink-600 text-white" : "bg-emerald-500 text-ink-950"}`}>
             {t.msg}

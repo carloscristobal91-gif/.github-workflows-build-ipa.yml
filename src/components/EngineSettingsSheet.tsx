@@ -32,7 +32,7 @@ export default function EngineSettingsSheet({ open, onClose }: { open: boolean; 
       if (f.mode === "direct") {
         if (!f.apiKey.trim()) throw new Error("Introduce tu API key");
         const cfg = localAIConfig({ ...f, apiKey: f.apiKey.trim() });
-        const out = await callLLM(cfg, { system: 'Responde solo con JSON: {"ok":true}', user: "ping", temperature: 0 });
+        const out = await callLLM(cfg, { system: 'Responde solo con JSON: {"ok":true}', user: "ping", temperature: 0, thinking: false });
         if (!out) throw new Error("Respuesta vacía");
         toast(`Conexión OK con ${f.provider}`);
       } else if (f.mode === "server") {
