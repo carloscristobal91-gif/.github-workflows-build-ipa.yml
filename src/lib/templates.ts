@@ -1,6 +1,7 @@
 // Plantillas de ejemplo: guion en español + ilustraciones vectoriales locales ya asignadas. Funcionan sin claves de API.
 import { emptyProject, markDone, replaceProject, type MScene } from './project';
 import { planCinema } from './cinema';
+import { applyMode } from './visual';
 import { setSettings } from './settings';
 import { logAdd } from './log';
 import { PALETTES } from './blocks';
@@ -74,7 +75,7 @@ export const TEMPLATES: Template[] = [
 export function applyTemplate(t: Template) {
   const p = emptyProject();
   p.concept = { ...p.concept, idea: t.idea, title: t.title, aspect: t.aspect, tone: t.tone, category: t.category, analyzed: t.idea, focus: t.focus ?? 'auto', ...(t.focus === 'frutinovela' ? { mood: 'telenovela_drama' as const } : {}), rev: 1 };
-  p.script = { ...p.script, scenes: planCinema(t.scenes.map((x) => ({ ...x, id: Math.random().toString(36).slice(2) })) as MScene[], { mood: t.focus === 'frutinovela' ? 'telenovela_drama' : '', focus: t.focus ?? 'auto' }), topic: t.title, rev: 1 };
+  { const vm = t.focus === 'frutinovela' ? 'frutinovela' as const : 'mixto' as const; p.script = { ...p.script, scenes: applyMode(planCinema(t.scenes.map((x) => ({ ...x, id: Math.random().toString(36).slice(2) })) as MScene[], { mood: t.focus === 'frutinovela' ? 'telenovela_drama' : '', focus: t.focus ?? 'auto' }), vm, t.focus ?? 'auto'), topic: t.title, rev: 1 }; p.style = { ...p.style, visualMode: vm, fotonovela: false }; }
   p.style = { ...p.style, grade: t.grade, trans: t.trans, look: t.look, pal: t.pal, captions: true, musicName: '', rev: 1 };
   p.cur = 'script'; replaceProject(p); (['concept', 'script', 'style'] as const).forEach((k) => markDone(k));
   setSettings({ footage: 'local' });

@@ -40,6 +40,9 @@ import { drawFotonovelaScene } from '../lib/fotonovela';
 import { drawFrutinovelaScene } from '../lib/fruit';
 import { cameraFor, drawCinemaOverlay, planCinema, sfxPlan, isShot } from '../lib/cinema';
 import { isKeyProp } from '../lib/keyprops';
+import { MODE_LIST, STYLE_BADGE, VISUAL_STYLES, applyMode, isVisualMode, isVisualStyle, normGraphic, styleOf, type VisualMode, type VisualStyle } from '../lib/visual';
+import { drawClaudeEditorial, drawLowerThird, editorialTheme } from '../video/claudeEditorialRenderer';
+import { drawInfographic } from '../video/infographicRenderer';
 import { detectFocus } from '../lib/intents';
 import { drawPollCard } from '../lib/poll';
 import { GRADES, captionAt, drawCover, finish, kenBurns, loadVisual, popCaption, ratioOf, transition, type GradeId, type Visual } from '../lib/compose';
@@ -123,14 +126,19 @@ export default function Montage({ active }: { active: boolean }) {
   const palIdx = () => { const f = getProject().concept.focus ?? 'auto'; const cat = getProject().concept.category; const fp = f !== 'auto' ? FOCUS_PAL[f] : (FOCUS_PAL as Record<string, number>)[cat] ?? -1; return fp >= 0 ? fp : PAL_BY.find(([r]) => r.test(S.current.idea))?.[1] ?? 6; };
   const curPal = () => { const pi = getProject().style.pal; return PALETTES[pi >= 0 && pi < PALETTES.length ? pi : palIdx()]; };
   /** Motion graphics vectoriales locales (fondo animado + ilustración + tipografía cinética) */
+  /** Modo visual del proyecto (compatibilidad con proyectos antiguos: fotonovela / frutinovela). */
+  const modeNow = (): VisualMode => { const P0 = getProject(), m = P0.style.visualMode; return isVisualMode(m) ? m : P0.style.fotonovela ? 'photonovel' : P0.concept.focus === 'frutinovela' ? 'frutinovela' : 'mixto'; };
+  const sty = (i: number): VisualStyle => styleOf(S.current.scenes[i], modeNow());
   const fallbackFrame = (g: CanvasRenderingContext2D, i: number, lt: number, d: number) => {
-    const s = S.current.scenes[i], P0 = getProject(), fr = P0.concept.focus === 'frutinovela', foto = !!P0.style.fotonovela, portrait = h >= w * 0.95, n = S.current.scenes.length;
-    const cam = cameraFor(s, lt, d, i, w, h, fr ? [0.3, 0.5] : foto ? [0.36, 0.55] : portrait ? [0.28, 0.44] : [0.58, 0.5]); const o = { pal: curPal(), idx: i, total: n, cam }; const title = s.title || s.text.split(/\s+/).slice(0, 5).join(' ');
+    const s = S.current.scenes[i], P0 = getProject(), vs = sty(i), portrait = h >= w * 0.95, n = S.current.scenes.length;
+    const cam = cameraFor(s, lt, d, i, w, h, vs === 'frutinovela' ? [0.3, 0.5] : vs === 'photonovel' ? [0.36, 0.55] : portrait ? [0.28, 0.44] : [0.58, 0.5]); const o = { pal: curPal(), idx: i, total: n, cam }; const title = s.title || s.text.split(/\s+/).slice(0, 5).join(' ');
     const fiction = ['historia', 'ficcion'].includes(P0.concept.focus ?? '') || ['horror_suspense', 'mystery_lore'].includes(P0.concept.mood);
-    if (fr) drawFrutinovelaScene(g, w, h, lt, d, { title, sub: s.sub, text: s.text, speechBubble: s.speechBubble ?? null, pose: s.pose, emotion: s.emotion, backdropType: s.backdropType, characters: s.characters, part: P0.concept.part || 1, cameraShot: cam.shot, keyProp: s.keyProp }, o);
-    else if (foto) drawFotonovelaScene(g, w, h, lt, d, { title, sub: s.sub, text: s.text, kw: s.kw, art: s.art, pose: s.pose, prop: s.prop, cstyle: s.cstyle, characters: s.characters, backdropType: s.backdropType, speechBubble: s.speechBubble ?? null, cartela: s.cartela, focus: P0.concept.focus, fiction, mood: P0.concept.mood, cameraShot: cam.shot }, o);
+    if (vs === 'claude_editorial' || vs === 'stock_realistic') { drawClaudeEditorial(g, w, h, lt, d, { title, sub: s.sub, text: s.text, kw: s.kw, graphicData: s.graphicData, mood: P0.concept.mood, focus: P0.concept.focus }, { idx: i, total: n }); return; }
+    if (vs === 'infographic') { drawInfographic(g, w, h, lt, d, { title, sub: s.sub, text: s.text, kw: s.kw, graphicData: s.graphicData, mood: P0.concept.mood, focus: P0.concept.focus }, { idx: i, total: n }); return; }
+    if (vs === 'frutinovela') drawFrutinovelaScene(g, w, h, lt, d, { title, sub: s.sub, text: s.text, speechBubble: s.speechBubble ?? null, pose: s.pose, emotion: s.emotion, backdropType: s.backdropType, characters: s.characters, part: P0.concept.part || 1, cameraShot: cam.shot, keyProp: s.keyProp }, o);
+    else if (vs === 'photonovel') drawFotonovelaScene(g, w, h, lt, d, { title, sub: s.sub, text: s.text, kw: s.kw, art: s.art, pose: s.pose, prop: s.prop, cstyle: s.cstyle, characters: s.characters, backdropType: s.backdropType, speechBubble: s.speechBubble ?? null, cartela: s.cartela, focus: P0.concept.focus, fiction, mood: P0.concept.mood, cameraShot: cam.shot }, o);
     else drawMotionScene(g, w, h, lt, d, { title, sub: s.sub, text: s.text, kw: s.kw, art: s.art, pose: s.pose, prop: s.prop, cstyle: s.cstyle, characters: s.characters, backdropType: s.backdropType, speechBubble: s.speechBubble ?? null, fiction, mood: P0.concept.mood }, o);
-    drawCinemaOverlay(g, w, h, lt, cam, s, fr);
+    drawCinemaOverlay(g, w, h, lt, cam, s, vs === 'frutinovela');
   };
 
   // Composición de un fotograma: metraje real + Ken Burns + transición + grading + subtítulos CapCut
@@ -148,14 +156,15 @@ export default function Montage({ active }: { active: boolean }) {
       else { g.save(); g.globalAlpha = o.alpha; fallbackFrame(g, k, ltk, durs[k]); g.restore(); }
     };
     g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
-    const foto = getProject().style.fotonovela || getProject().concept.focus === 'frutinovela', TRf = foto ? (i % 2 ? 0.35 : 0) : TR; // fotonovela: corte seco o fundido corto, nunca deslizamientos
+    const foto = sty(i) === 'photonovel' || sty(i) === 'frutinovela', TRf = foto ? (i % 2 ? 0.35 : 0) : TR; // fotonovela: corte seco o fundido corto, nunca deslizamientos
     if (foto && i > 0 && lt < TRf && !vis[i - 1] && !vis[i]) motionTransition(g, w, h, lt / TRf, 'cross', () => fallbackFrame(g, i - 1, durs[i - 1] + lt, durs[i - 1]), () => fallbackFrame(g, i, lt, d), curPal().acc);
     else if (i > 0 && lt < TR && !foto && !vis[i - 1] && !vis[i]) motionTransition(g, w, h, lt / TR, transFor(i), () => fallbackFrame(g, i - 1, durs[i - 1] + lt, durs[i - 1]), () => fallbackFrame(g, i, lt, d), curPal().acc);
     else if (i > 0 && lt < TRf) transition(g, w, h, S.current.trans, lt / TR, (o) => one(i - 1, durs[i - 1] + lt, o), (o) => one(i, lt, o));
     else one(i, lt, { zoomMul: 1, blur: 0, alpha: 1 });
-    if (vis[i] || vis.some(Boolean)) finish(g, w, h, grade, frameNo.current);
-    const s = sc[i];
-    if (S.current.captions && s.text && !(i > 0 && lt < 0.15)) { const vd = pipe.current.clips?.[i]?.duration; const c = captionAt(sanitizeNarration(s.text), lt, d, 0.25, vd); if (c) popCaption(g, w, h, c.words, c.active, c.pop); }
+    if (vis[i]) finish(g, w, h, grade, frameNo.current);
+    const s = sc[i]; const vsi = sty(i), edTh = editorialTheme(getProject().concept.mood, getProject().concept.focus);
+    if (vis[i] && vsi === 'stock_realistic') drawLowerThird(g, w, h, lt, d, s.title || s.text.split(/\s+/).slice(0, 5).join(' '), s.sub || '', edTh, i, sc.length);
+    if (S.current.captions && s.text && !(i > 0 && lt < 0.15)) { const vd = pipe.current.clips?.[i]?.duration; const c = captionAt(sanitizeNarration(s.text), lt, d, 0.25, vd); if (c) { const ed = (vsi === 'claude_editorial' || vsi === 'infographic' || (vsi === 'stock_realistic' && !vis[i])); popCaption(g, w, h, c.words, c.active, c.pop, 0.74, '#FACC15', ed ? { bg: edTh.dark ? 'rgba(15,17,23,0.88)' : 'rgba(245,242,235,0.95)', ink: edTh.ink, acc: edTh.acc, accInk: edTh.dark ? '#0F1117' : '#fff' } : undefined); } }
     { const pj = getProject().concept; const op = (pj.options ?? []).filter((x) => x.trim()); if (pj.interactive && op.length >= 2 && i === sc.length - 1) drawPollCard(g, w, h, lt, d, op, curPal().acc); }
     if (!vis[i] && s.cat !== 'subs' && false) void 0;
     const fi = Math.min(t / 0.35, 1), fo = Math.min((durs.reduce((a, b) => a + b, 0) - t) / 0.45, 1); const f = Math.min(fi, fo);
@@ -206,7 +215,12 @@ export default function Montage({ active }: { active: boolean }) {
     try { const r = await llmJSON('Eres guionista de Reels interactivos. Devuelve SOLO JSON {"options":["…","…","…"]} con 2 o 3 opciones MUY breves (máx. 6 palabras, en español) para que la audiencia vote en comentarios qué pasa después. Deben ser contextuales al tema y claramente distintas entre sí.', `Tema: ${base}\nEnfoque: ${c.focus}\nResumen previo: ${c.summary || '-'}`, { temperature: 0.9 }); const a = (r.options ?? []).map((x: any) => String(x).slice(0, 60)).filter(Boolean).slice(0, 3); if (a.length < 2) throw new Error('sin opciones'); setOptions([...a, '', ''].slice(0, 3)); }
     catch (e: any) { setOptions(off.concat([''])); app.toast('IA no disponible: opciones sugeridas offline'); logAdd('warn', 'montage', 'Sugerir opciones: ' + (e?.message ?? e)); } finally { setBusy(null); }
   };
-  const unFruit = () => { if (getProject().concept.focus === 'frutinovela') setPhase('concept', { focus: 'auto' }, false); };
+  const chooseMode = (m: VisualMode) => {
+    const fr = m === 'frutinovela'; if (fr) setPhase('concept', { focus: 'frutinovela' }, false); else if (getProject().concept.focus === 'frutinovela') setPhase('concept', { focus: 'auto' }, false);
+    setPhase('style', { visualMode: m, fotonovela: m === 'photonovel' }, false); if (m === 'stock_realistic') setSettings({ footage: getSettings().footage === 'local' ? 'pixabay' : getSettings().footage });
+    if (S.current.scenes.length) setScenes((x) => applyMode(x, m, getProject().concept.focus ?? 'auto'));
+    app.toast(m === 'mixto' ? '🔀 Estilos repartidos entre escenas' : `${MODE_LIST.find((k) => k.id === m)?.label} aplicado a todas las escenas`);
+  };
   const fruitBadge = P.concept.focus === 'frutinovela' ? <div className="rounded-2xl bg-pink-500/15 border border-pink-400/40 px-3 py-2 text-xs font-bold text-pink-200" role="status">⚡ Modo Frutinovela activo: Historias dramáticas de frutas</div> : null;
   const setOptions = (o: string[]) => setPhase('concept', { options: [o[0] ?? '', o[1] ?? '', o[2] ?? ''] }, false);
   const interactiveToggle = <Switch on={!!P.concept.interactive} onChange={(v) => setPhase('concept', { interactive: v }, false)} label="🗳️ Cierre interactivo (opciones para el público)" hint="Opcional: el final invita a votar y se dibuja la tarjeta de opciones" />;
@@ -216,7 +230,7 @@ export default function Montage({ active }: { active: boolean }) {
     <p className="text-[11px] text-zinc-500">Se muestran como tarjeta de votación en la escena final y la narración invita a comentar la letra elegida.</p></div>)}</>;
   const genScript = async (text = idea, cont = false, chosen = ''): Promise<string> => {
     if (!text.trim()) { app.toast('Escribe o dicta tu idea'); throw new Error('Falta la idea'); }
-    setIdea(text); S.current.idea = text; if (!cont && (getProject().concept.focus ?? 'auto') === 'auto' && detectFocus(text) === 'frutinovela') { setPhase('concept', { focus: 'frutinovela' }, false); app.toast('🍓 Modo Frutinovela activado'); } setBusy('analizando'); setPh('script', { state: 'run', err: undefined, engine: undefined, detail: undefined });
+    setIdea(text); S.current.idea = text; if (!cont && (getProject().concept.focus ?? 'auto') === 'auto' && detectFocus(text) === 'frutinovela') { setPhase('concept', { focus: 'frutinovela' }, false); setPhase('style', { visualMode: 'frutinovela', fotonovela: false }, false); app.toast('🍓 Modo Frutinovela activado'); } setBusy('analizando'); setPh('script', { state: 'run', err: undefined, engine: undefined, detail: undefined });
     try {
       let sc: MScene[]; let eng = 'Estructurador local'; let cat = ''; let tone = ''; setAiErr(null); const c0 = getProject().concept; const part = cont ? (c0.part || 1) + 1 : 1; let mood: Mood = moodFor(text, c0.focus ?? 'auto', c0.category); let roster: CharacterDesign[] = cont ? c0.roster : []; let summary = ''; let plot = ''; let aiOpts: string[] = [];
       if (cont) mood = c0.mood;
@@ -225,9 +239,9 @@ export default function Montage({ active }: { active: boolean }) {
         const provName = prov === 'gemini' ? 'Gemini' : 'OpenAI'; eng = provName;
         try {
           const arts = Object.keys(ART_LABEL).join('|'), poses = POSES.join('|'), styles = STYLES.join('|'), props = PROPS.filter((x) => x !== 'none').join('|');
-          const r = await llmJSON(orchestratorPrompt(getProject().concept.focus ?? 'auto', { arts, poses, styles, props, cont: cont ? { part, summary: c0.summary || c0.analyzed, state: c0.storyState || 'continúa la historia', roster: rosterText(c0.roster), chosen } : undefined, scope: c0.scope === 'chapters' ? 'chapters' : 'full', options: c0.interactive && !cont ? c0.options : undefined, interactive: !!c0.interactive }), `PETICIÓN DEL USUARIO: ${text}` + (userContext() ? '\n' + userContext() : ''), { temperature: 0.9 });
+          const r = await llmJSON(orchestratorPrompt(getProject().concept.focus ?? 'auto', { arts, poses, styles, props, cont: cont ? { part, summary: c0.summary || c0.analyzed, state: c0.storyState || 'continúa la historia', roster: rosterText(c0.roster), chosen } : undefined, scope: c0.scope === 'chapters' ? 'chapters' : 'full', options: c0.interactive && !cont ? c0.options : undefined, interactive: !!c0.interactive, visual: modeNow() }), `PETICIÓN DEL USUARIO: ${text}` + (userContext() ? '\n' + userContext() : ''), { temperature: 0.9 });
           const arr = (r.scenes ?? r.escenas ?? r); if (!Array.isArray(arr) || !arr.length) throw new Error('La IA no devolvió escenas');
-          sc = arr.slice(0, 8).map((x: any, i: number) => ({ id: Math.random().toString(36).slice(2), text: String(x.narration ?? x.narracion ?? ''), title: String(x.title ?? x.titulo ?? ''), sub: String(x.sub ?? ''), cat: (i === 0 ? 'intro' : 'text') as CatId, art: ART_LABEL[x.art as keyof typeof ART_LABEL] ? String(x.art) : undefined, pose: isPose(x.characterPose) ? x.characterPose : undefined, prop: isProp(x.sceneProp) ? x.sceneProp : undefined, cstyle: isStyle(x.characterStyle) ? x.characterStyle : undefined, kw: x.keywords ? String(x.keywords) : undefined, emotion: typeof x.emotion === 'string' ? x.emotion : undefined, cameraShot: isShot(x.cameraShot) ? x.cameraShot : undefined, keyProp: isKeyProp(x.keyProp) ? x.keyProp : undefined }));
+          sc = arr.slice(0, 8).map((x: any, i: number) => ({ id: Math.random().toString(36).slice(2), text: String(x.narration ?? x.narracion ?? ''), title: String(x.title ?? x.titulo ?? ''), sub: String(x.sub ?? ''), cat: (i === 0 ? 'intro' : 'text') as CatId, art: ART_LABEL[x.art as keyof typeof ART_LABEL] ? String(x.art) : undefined, pose: isPose(x.characterPose) ? x.characterPose : undefined, prop: isProp(x.sceneProp) ? x.sceneProp : undefined, cstyle: isStyle(x.characterStyle) ? x.characterStyle : undefined, kw: x.keywords ? String(x.keywords) : undefined, emotion: typeof x.emotion === 'string' ? x.emotion : undefined, visualStyle: isVisualStyle(x.visualStyle) ? x.visualStyle : undefined, graphicData: normGraphic(x.graphicData), cameraShot: isShot(x.cameraShot) ? x.cameraShot : undefined, keyProp: isKeyProp(x.keyProp) ? x.keyProp : undefined }));
           cat = String(r.category ?? ''); tone = String(r.tone ?? ''); if (!cont && isMood(r.mood)) mood = r.mood; summary = String(r.summary ?? ''); plot = String(r.plotState ?? ''); aiOpts = Array.isArray(r.options) ? r.options.map((x: any) => String(x).slice(0, 60)).filter(Boolean).slice(0, 3) : [];
           if (Array.isArray(r.characters) && r.characters.length) roster = r.characters.slice(0, 3).map((c: any, k: number) => normChar(c, k)); else if (!roster.length) roster = defaultCharacters(text, mood);
           sc.forEach((x, i) => { const ai: any = arr[i]; x.vocalDirection = String(ai?.vocalDirection ?? '') || defaultVocal(mood, i); x.characters = roster; x.cartela = typeof ai?.cartela === 'string' ? ai.cartela.trim().slice(0, 90) : undefined; x.backdropType = isBackdrop(ai?.backdropType) ? ai.backdropType : inferBackdrop(`${x.text} ${x.title}`, mood, i); x.speechBubble = ai && 'speechBubble' in ai ? (typeof ai.speechBubble === 'string' && ai.speechBubble.trim() && ai.speechBubble !== 'null' ? ai.speechBubble.trim().slice(0, 32) : null) : bubbleFor(x.text, x.pose, i, mood === 'telenovela_drama'); });
@@ -244,7 +258,7 @@ export default function Montage({ active }: { active: boolean }) {
         if (!prov) { app.toast('Sin clave de IA: uso el generador offline de curiosidades'); logAdd('warn', 'montage', 'No hay clave de Gemini/OpenAI guardada en Ajustes: storyboard creado con el generador offline (curiosidades por tema)'); }
         else logAdd('info', 'montage', 'Generador offline elegido manualmente (hay clave de IA, pero esta vez no se usa)');
       }
-      let opts = !c0.interactive ? [] : cont ? [] : (c0.options ?? []).filter((x) => x.trim()); if (c0.interactive && opts.length < 2 && aiOpts.length >= 2) { opts = aiOpts; setOptions(aiOpts); } sc = finishArc(sc, c0.scope === 'chapters' ? 'chapters' : 'full', !!c0.interactive, opts, mood, chosen, part, who0(roster)); sc = planCinema(sc, { mood, focus: getProject().concept.focus ?? 'auto', bubble: (tx, k) => bubbleFor(tx, undefined, k, mood === 'telenovela_drama'), emotions: mood === 'telenovela_drama' ? ['crying_dramatic', 'smug_villain', 'shocked_gasp', 'jealous_glare', 'heartbroken', 'passionate'] : undefined }); setScenes(sc); S.current.scenes = sc; setResult(null); markDone('concept'); setPhase('concept', { category: cat, analyzed: text, mood, part, chosen: '', ...(cont ? { options: ['', '', ''] } : {}), summary: summary || sc.map((x) => x.text).join(' ').slice(0, 220), storyState: plot || sc[sc.length - 1]?.text || '', roster, ...(tone ? { tone } : {}) }, false); setPhase('script', { topic: topicOf(text) }, false); markDone('script'); pipe.current = { ...pipe.current, blobs: {}, clips: null, durs: null, music: null };
+      let opts = !c0.interactive ? [] : cont ? [] : (c0.options ?? []).filter((x) => x.trim()); if (c0.interactive && opts.length < 2 && aiOpts.length >= 2) { opts = aiOpts; setOptions(aiOpts); } sc = finishArc(sc, c0.scope === 'chapters' ? 'chapters' : 'full', !!c0.interactive, opts, mood, chosen, part, who0(roster)); sc = planCinema(sc, { mood, focus: getProject().concept.focus ?? 'auto', bubble: (tx, k) => bubbleFor(tx, undefined, k, mood === 'telenovela_drama'), emotions: mood === 'telenovela_drama' ? ['crying_dramatic', 'smug_villain', 'shocked_gasp', 'jealous_glare', 'heartbroken', 'passionate'] : undefined }); { const md = modeNow(), fc0 = getProject().concept.focus ?? 'auto'; sc = applyMode(sc, md, fc0 === 'auto' ? detectFocus(text) : fc0, md === 'mixto'); } setScenes(sc); S.current.scenes = sc; setResult(null); markDone('concept'); setPhase('concept', { category: cat, analyzed: text, mood, part, chosen: '', ...(cont ? { options: ['', '', ''] } : {}), summary: summary || sc.map((x) => x.text).join(' ').slice(0, 220), storyState: plot || sc[sc.length - 1]?.text || '', roster, ...(tone ? { tone } : {}) }, false); setPhase('script', { topic: topicOf(text) }, false); markDone('script'); pipe.current = { ...pipe.current, blobs: {}, clips: null, durs: null, music: null };
       setPh('script', { state: 'ok', engine: eng, detail: `${sc.length} escenas` }); logAdd('ok', 'montage', `Storyboard listo: ${sc.length} escenas (${eng}) · categoría ${cat || 'general'}`, eng);
       return `Storyboard de ${sc.length} escenas`;
     } finally { setBusy(null); }
@@ -253,7 +267,7 @@ export default function Montage({ active }: { active: boolean }) {
   // ---------- Fase 2: clips (IA Cloud → Pexels → Pixabay → local)
   const mediaPhase = async () => {
     { const mo = getProject().concept.mood; setStockDark(mo === 'horror_suspense' || mo === 'mystery_lore' || /noche|oscur|niebla|terror|sombr|tormenta|miedo|nocturn/i.test(S.current.scenes.map((x) => x.text).join(' '))); }
-    const sc = S.current.scenes; const chain = engineChain(); const eng = getProject().style.fotonovela || getProject().concept.focus === 'frutinovela' ? 'local' as const : chain[Math.min(alt.current.media, chain.length - 1)]; const ratio = ratioOf(S.current.aspect); const cur = getSettings();
+    const sc = S.current.scenes; const chain = engineChain(); const stockN = sc.filter((_, k) => sty(k) === 'stock_realistic').length; const eng = !stockN ? 'local' as const : chain[Math.min(alt.current.media, chain.length - 1)]; const ratio = ratioOf(S.current.aspect); const cur = getSettings();
     setPh('media', { state: 'run', err: undefined, engine: ENG_LABEL[eng], detail: 'preparando…' }); logAdd('info', 'montage', `Obtención de clips con motor: ${ENG_LABEL[eng]}`, ENG_LABEL[eng]);
     if (eng === 'local') {
       if (cur.mode !== 'cloud') logAdd('warn', 'montage', 'Modo Local activo: sin llamadas de red. Activa «Modo API Cloud» en Ajustes para usar clips reales (Pexels/IA).');
@@ -262,8 +276,9 @@ export default function Montage({ active }: { active: boolean }) {
     }
     let done = 0; const used = new Set<string>(Object.values(pipe.current.blobs).map((b) => b.engine));
     if (eng === 'ai') logAdd('warn', 'montage', `Generando ${sc.length} clips con IA (${cur.aiProvider === 'replicate' ? 'Replicate' : 'Fal.ai'}); consume créditos y puede tardar varios minutos.`, 'IA Cloud');
-    await pool(sc, eng === 'ai' ? 3 : 2, async (s, i) => {
-      const have = pipe.current.blobs[s.id]; if (have && have.via === eng) { done++; return; }
+    sc.forEach((s, k) => { if (sty(k) !== 'stock_realistic') delete pipe.current.blobs[s.id]; });
+    await pool(sc.map((s, k) => ({ s, k })).filter((x) => sty(x.k) === 'stock_realistic').map((x) => x.s), eng === 'ai' ? 3 : 2, async (s) => {
+      const i = sc.indexOf(s); const have = pipe.current.blobs[s.id]; if (have && have.via === eng) { done++; return; }
       const q = s.kw || localKeywords(s.title, s.text); const prompt = s.visual || `${s.title}. ${s.text}. Cinematic, photorealistic, natural light, shallow depth of field, smooth camera movement. ${userContext()}`;
       const clip = await fetchClip(eng, { query: q, prompt, idea: S.current.idea }, ratio, used, (x) => setPh('media', { detail: `escena ${i + 1}: ${x}` })); const { blob, engine: engLabel, kind } = clip;
       const v = await loadVisual(blob, engLabel, kind === 'image' ? 'image' : undefined); const dims = `${v.w}×${v.h}`; v.dispose(); // valida el códec ahora, no en pleno render
@@ -494,7 +509,7 @@ export default function Montage({ active }: { active: boolean }) {
           {listening && <div className="flex items-center gap-2 text-sm font-bold text-red-300" role="status" aria-live="polite"><span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" /> Escuchando… habla ahora <span className="ml-auto text-[11px] font-normal text-zinc-400">toca el micro para parar</span></div>}
           {!dictationSupported() && <p className="text-[11px] text-zinc-500">El dictado por voz funciona en la app de Android.</p>}
           <div><Label>Enfoque creativo <span className="text-zinc-500 normal-case font-normal">(opcional)</span></Label>
-            <div className="flex gap-2 overflow-x-auto pb-1" role="radiogroup" aria-label="Enfoque creativo">{(Object.keys(FOCUS_LABEL) as Focus[]).map((f) => <Pill key={f} on={(P.concept.focus ?? 'auto') === f} onClick={() => setPhase('concept', { focus: f })}>{FOCUS_LABEL[f]}</Pill>)}</div>
+            <div className="flex gap-2 overflow-x-auto pb-1" role="radiogroup" aria-label="Enfoque creativo">{(Object.keys(FOCUS_LABEL) as Focus[]).map((f) => <Pill key={f} on={(P.concept.focus ?? 'auto') === f} onClick={() => { setPhase('concept', { focus: f }); if (f === 'frutinovela') setPhase('style', { visualMode: 'frutinovela', fotonovela: false }, false); else if (modeNow() === 'frutinovela') setPhase('style', { visualMode: 'mixto' }, false); }}>{FOCUS_LABEL[f]}</Pill>)}</div>
             {fruitBadge}
             <p className="text-[11px] text-zinc-500 mt-1">{FOCUS_HINT[P.concept.focus ?? 'auto']}. Es solo una guía: puedes escribir cualquier cosa.</p></div>
           <div><Label>Formato / Extensión</Label><div className="grid grid-cols-1 gap-2" role="radiogroup" aria-label="Formato / Extensión"><Pill on={P.concept.scope !== 'chapters'} onClick={() => setPhase('concept', { scope: 'full', part: 1 })}>📖 Completo (en un solo vídeo)</Pill><Pill on={P.concept.scope === 'chapters'} onClick={() => setPhase('concept', { scope: 'chapters', part: 1 })}>🎬 Por capítulos (Parte 1, 2, 3...)</Pill></div>
@@ -534,6 +549,7 @@ export default function Montage({ active }: { active: boolean }) {
               {scenes.map((sc, i) => (
                 <Card key={sc.id} className="!p-3 space-y-2">
                   <div className="flex items-center gap-2"><span className="w-7 h-7 rounded-full bg-brand/25 text-brand-soft text-xs font-bold grid place-items-center">{i + 1}</span><span className="flex-1 text-xs text-zinc-400">~{estDur(sc, rate).toFixed(1)} s</span>
+                    <label className="relative"><span className="sr-only">Estilo visual de la escena</span><select value={styleOf(sc, modeNow())} onChange={(e) => { const v = e.target.value as VisualStyle; patch(i, { visualStyle: v }); if (v === 'stock_realistic' && getSettings().footage === 'local') { setSettings({ footage: 'pixabay' }); app.toast('🎬 Stock necesita clave de Pexels/Pixabay en Ajustes'); } }} aria-label={`Estilo visual de la escena ${i + 1}`} className="appearance-none h-9 pl-3 pr-3 rounded-full bg-brand/20 text-brand-soft text-[11px] font-bold border border-brand/40 outline-none">{VISUAL_STYLES.map((v) => <option key={v} value={v}>{STYLE_BADGE[v]}</option>)}</select></label>
                     <button onClick={() => { setScenes((x) => x.filter((_, k) => k !== i)); app.toast('Escena eliminada'); }} className="w-11 h-11 grid place-items-center text-red-400" aria-label="Eliminar escena"><Trash2 size={17} /></button></div>
                   <div><div className="text-[10px] font-bold tracking-wider text-zinc-500 uppercase mb-1">Locución</div><textarea value={sc.text} onChange={(e) => patch(i, { text: e.target.value })} rows={3} className="w-full bg-ink-700 rounded-xl p-2.5 text-[15px] outline-none border border-white/10 focus:border-brand resize-none" aria-label="Texto de la locución" /></div>
                   <input value={sc.title} onChange={(e) => patch(i, { title: e.target.value })} placeholder="Titular en pantalla" className="w-full h-11 px-3 rounded-xl bg-ink-700 border border-white/10 outline-none focus:border-brand text-sm" aria-label="Titular en pantalla" />
@@ -558,15 +574,13 @@ export default function Montage({ active }: { active: boolean }) {
         <div className="space-y-4">
           <h2 className="text-lg font-extrabold">3 · Elige voz y estilo, y genera</h2>
           <div>
-            <Label>Tipo de imágenes</Label>{fruitBadge}
-            <div className="grid grid-cols-2 gap-2">
-              <button onClick={() => { setPhase('concept', { focus: 'frutinovela' }, false); setPhase('style', { fotonovela: false }, false); setSettings({ footage: 'local' }); }} className={`min-h-[72px] rounded-2xl p-3 text-left border-2 col-span-2 ${P.concept.focus === 'frutinovela' ? 'border-brand bg-brand/10' : 'border-transparent bg-ink-700'}`}><span className="block font-bold text-sm">🍓 Frutinovela</span><span className="block text-[11px] text-zinc-400">Telenovela dramática con frutas protagonistas · sin claves</span></button>
-              <button onClick={() => { unFruit(); setPhase('style', { fotonovela: true }, false); setSettings({ footage: 'local' }); }} className={`min-h-[72px] rounded-2xl p-3 text-left border-2 col-span-2 ${P.style.fotonovela ? 'border-brand bg-brand/10' : 'border-transparent bg-ink-700'}`}><span className="block font-bold text-sm">📰 Fotonovela</span><span className="block text-[11px] text-zinc-400">Viñetas de novela gráfica con cartelas y bocadillos · sin claves</span></button>
-              <button onClick={() => { unFruit(); setPhase('style', { fotonovela: false }, false); setSettings({ footage: 'local' }); }} className={`min-h-[72px] rounded-2xl p-3 text-left border-2 ${modeSel === 'local' && !P.style.fotonovela && P.concept.focus !== 'frutinovela' ? 'border-brand bg-brand/10' : 'border-transparent bg-ink-700'}`}><span className="block font-bold text-sm">🎨 Ilustración / Personajes</span><span className="block text-[11px] text-zinc-400">Sin claves · funciona sin internet</span></button>
-              <button onClick={() => { unFruit(); setPhase('style', { fotonovela: false }, false); setSettings({ footage: 'pixabay' }); }} className={`min-h-[72px] rounded-2xl p-3 text-left border-2 ${modeSel === 'pix' && !P.style.fotonovela ? 'border-brand bg-brand/10' : 'border-transparent bg-ink-700'}`}><span className="block font-bold text-sm">🎬 Realista / Metraje (Pixabay)</span><span className="block text-[11px] text-zinc-400">Vídeos de stock · necesita clave</span></button>
+            <Label>Estilo visual</Label>{fruitBadge}
+            <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Estilo visual">
+              {MODE_LIST.map((m, k) => { const on = modeNow() === m.id; return <button key={m.id} role="radio" aria-checked={on} onClick={() => chooseMode(m.id)} className={`min-h-[72px] rounded-2xl p-3 text-left border-2 ${k === 0 ? 'col-span-2' : ''} ${on ? 'border-brand bg-brand/10' : 'border-transparent bg-ink-700'}`}><span className="block font-bold text-sm">{m.label}</span><span className="block text-[11px] text-zinc-400">{m.hint}</span></button>; })}
             </div>
-            {modeSel === 'pix' && !pixOk && <div className="mt-2 space-y-2"><Note>Para usar clips de Pixabay necesitas activar el <b>Modo API Cloud</b> y pegar tu clave de Pixabay en Ajustes. Mientras tanto se usará la animación ilustrada.</Note><Btn variant="soft" className="w-full" onClick={() => app.setSettingsOpen(true)}><Settings size={16} /> Abrir Ajustes</Btn></div>}
-            {modeSel === 'other' && <p className="text-[11px] text-zinc-500 mt-1.5">Ahora se usa el origen avanzado elegido en Ajustes: {engineChain().map((e) => ENG_LABEL[e]).join(' → ')}.</p>}
+            <p className="text-[11px] text-zinc-500 mt-1.5">Puedes cambiar el estilo de cada escena con la etiqueta de su tarjeta en el storyboard.</p>
+            {modeSel === 'pix' && !pixOk && scenes.some((_, k) => sty(k) === 'stock_realistic') && <div className="mt-2 space-y-2"><Note>Para usar clips de Pixabay necesitas activar el <b>Modo API Cloud</b> y pegar tu clave de Pixabay en Ajustes. Mientras tanto se usará la animación ilustrada.</Note><Btn variant="soft" className="w-full" onClick={() => app.setSettingsOpen(true)}><Settings size={16} /> Abrir Ajustes</Btn></div>}
+            {modeSel === 'other' && scenes.some((_, k) => sty(k) === 'stock_realistic') && <p className="text-[11px] text-zinc-500 mt-1.5">Ahora se usa el origen avanzado elegido en Ajustes: {engineChain().map((e) => ENG_LABEL[e]).join(' → ')}.</p>}
           </div>
           <Label>Voz</Label>
 

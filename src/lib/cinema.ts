@@ -33,7 +33,7 @@ function splitScene(x: MScene, bubble?: (t: string, i: number) => string | null)
   if (best < 0) best = Math.round(mid);
   const a = ws.slice(0, best).join(' '), b = ws.slice(best).join(' ');
   const ttl = cap(words(b.replace(/^[¿¡"«\s]+/, '')).slice(0, 4).join(' ').replace(/[.,;:!?…]+$/, ''));
-  return [{ ...x, text: a, cameraShot: undefined, cameraMove: undefined, keyProp: x.keyProp, sfx: undefined }, { ...x, id: rid(), text: b, title: ttl || x.title, sub: x.sub, speechBubble: bubble ? bubble(b, 1) : null, art: x.art, cartela: undefined, cameraShot: undefined, cameraMove: undefined, keyProp: undefined, sfx: undefined, emotion: undefined }];
+  return [{ ...x, text: a, cameraShot: undefined, cameraMove: undefined, keyProp: x.keyProp, sfx: undefined, graphicData: undefined }, { ...x, id: rid(), text: b, title: ttl || x.title, sub: x.sub, speechBubble: bubble ? bubble(b, 1) : null, art: x.art, cartela: undefined, cameraShot: undefined, cameraMove: undefined, keyProp: undefined, sfx: undefined, emotion: undefined, graphicData: undefined }];
 }
 
 export interface PlanOpts { mood: string; focus: string; bubble?: (t: string, i: number) => string | null; emotions?: string[] }

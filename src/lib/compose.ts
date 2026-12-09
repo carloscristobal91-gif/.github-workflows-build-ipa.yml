@@ -108,7 +108,7 @@ export function transition(g: C, W: number, H: number, kind: 'cross' | 'zoom', p
 // ---------------------------------------------------------------- Subtítulos estilo CapCut
 const FONT = 'Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 /** Muestra un grupo de palabras, con la activa resaltada (pop). Contorno grueso + sombra. */
-export function popCaption(g: C, W: number, H: number, words: string[], active: number, pop: number, yFrac = 0.74, hi = '#FACC15') {
+export function popCaption(g: C, W: number, H: number, words: string[], active: number, pop: number, yFrac = 0.74, hi = '#FACC15', pill?: { bg: string; ink: string; acc: string; accInk: string }) {
   if (!words.length) return;
   const base = Math.round(Math.min(W, H) * (W < H ? 0.085 : 0.075)); g.save(); g.textAlign = 'left'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.miterLimit = 2;
   g.font = `900 ${base}px ${FONT}`; const sp = Math.max(g.measureText(' ').width, base * 0.3); const maxW = W * 0.86; words = words.map((w) => w.replace(/\s+/g, ' ').trim()).filter(Boolean);
@@ -117,11 +117,13 @@ export function popCaption(g: C, W: number, H: number, words: string[], active: 
   const lines: number[][] = [[]]; let lw = 0;
   wd.forEach((w, i) => { if (lw + w > maxW && lines[lines.length - 1].length) { lines.push([]); lw = 0; } lines[lines.length - 1].push(i); lw += w + sp; });
   const lh = base * 1.22; const y0 = H * yFrac - ((lines.length - 1) * lh) / 2;
+  if (pill) lines.forEach((ln, li) => { const tw = ln.reduce((a, i) => a + wd[i], 0) + sp * (ln.length - 1), y = y0 + li * lh; g.fillStyle = pill.bg; g.beginPath(); g.roundRect((W - tw) / 2 - base * 0.5, y - base * 0.78, tw + base, base * 1.56, base * 0.42); g.fill(); });
   lines.forEach((ln, li) => {
     const tw = ln.reduce((a, i) => a + wd[i], 0) + sp * (ln.length - 1); let x = (W - tw) / 2; const y = y0 + li * lh;
     ln.forEach((i) => {
       const isA = i === active; const sc = isA ? 1 + 0.1 * Math.sin(clamp(pop) * Math.PI * 0.9 + 0.2) : 1; const txt = words[i].toUpperCase(); const cx = x + wd[i] / 2; const tx = cx - raw[i] / 2;
       g.save(); g.translate(cx, y); g.scale(sc, sc); g.translate(-cx, -y);
+      if (pill) { if (isA) { g.fillStyle = pill.acc; g.beginPath(); g.roundRect(tx - base * 0.22, y - base * 0.6, raw[i] + base * 0.44, base * 1.2, base * 0.3); g.fill(); } g.fillStyle = isA ? pill.accInk : pill.ink; g.fillText(txt, tx, y); g.restore(); x += wd[i] + sp; return; }
       g.shadowColor = 'rgba(0,0,0,.65)'; g.shadowBlur = base * 0.18; g.shadowOffsetY = base * 0.07;
       g.lineWidth = base * 0.2; g.strokeStyle = '#000'; g.strokeText(txt, tx, y); g.shadowColor = 'transparent';
       g.fillStyle = isA ? hi : '#fff'; g.fillText(txt, tx, y); g.restore(); x += wd[i] + sp;
