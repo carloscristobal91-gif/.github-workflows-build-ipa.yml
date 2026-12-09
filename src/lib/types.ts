@@ -105,6 +105,7 @@ export interface AgentResponse<T = any> {
   provider: string;
   data?: T;
   error?: string;
+  notice?: { model: string; primary: string };
 }
 
 export interface PipelineStep { id: string; label: string; status: "pending" | "running" | "done" | "skipped"; detail?: string }
@@ -112,6 +113,7 @@ export interface PipelineStep { id: string; label: string; status: "pending" | "
 export type PipelineEvent =
   | { type: "step"; step: PipelineStep }
   | { type: "done"; result: PipelineResult; demo: boolean; provider: string }
+  | { type: "notice"; model: string; primary: string }
   | { type: "error"; error: string };
 
 export interface PipelineResult {

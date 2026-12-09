@@ -105,6 +105,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [getContext]
   );
 
+  // Aviso discreto del modelo que respondió tras un fallback (máx. 1 cada 20 s para no saturar).
+  const lastNotice = useRef(0);
+  useEffect(() => {
+    agent.notify = (n) => {
+      if (Date.now() - lastNotice.current < 20_000) return;
+      lastNotice.current = Date.now();
+      toast(`↻ ${n.primary} no disponible · respondió ${n.model}`, "info");
+    };
+    return () => { agent.notify = null; };
+  }, [agent, toast]);
+
   const bump = useCallback(() => setDataVersion((v) => v + 1), []);
 
   const saveContent: Ctx["saveContent"] = useCallback(async (p) => {

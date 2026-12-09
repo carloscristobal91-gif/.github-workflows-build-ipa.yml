@@ -38,6 +38,7 @@ export async function POST(req: NextRequest) {
   if (skill !== "pipeline" && !SKILLS.includes(skill as SkillId)) return Response.json({ ok: false, error: `Skill desconocida: ${skill}` }, { status: 400, headers: CORS });
 
   const cfg = getAIConfig();
+  let notice: { model: string; primary: string } | undefined;
   const token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
 
   // Inyección de contexto: BD si hay Supabase + sesión; en modo local, el cliente lo aporta.
@@ -59,6 +60,7 @@ export async function POST(req: NextRequest) {
     const stream = new ReadableStream({
       async start(controller) {
         const send = (e: PipelineEvent) => controller.enqueue(encoder.encode(JSON.stringify(e) + "\n"));
+        cfg.onNotice = (n) => send({ type: "notice", ...n });
         try {
           const result = await runPipeline(cfg, input, ctx, { onStep: (step) => send({ type: "step", step }) });
           send({ type: "done", result, demo: cfg.demo, provider: cfg.provider });
@@ -73,8 +75,9 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    cfg.onNotice = (n) => { notice = n; };
     const data = await runSkill(cfg, skill as SkillId, input, ctx);
-    return Response.json({ ok: true, skill, demo: cfg.demo, provider: cfg.provider, data }, { headers: CORS });
+    return Response.json({ ok: true, skill, demo: cfg.demo, provider: cfg.provider, data, notice }, { headers: CORS });
   } catch (e: any) {
     return Response.json({ ok: false, skill, demo: cfg.demo, provider: cfg.provider, error: e.message || "Error del agente" }, { status: 502, headers: CORS });
   }

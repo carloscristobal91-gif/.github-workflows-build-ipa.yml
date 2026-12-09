@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { DEFAULT_MODELS, Provider } from "@/lib/ai/providers";
+import { DEFAULT_MODELS, GEMINI_MODELS, Provider } from "@/lib/ai/providers";
 import { effectiveBase, EngineMode, EngineSettings } from "@/lib/settings";
 import { isLocalMode, localAIConfig } from "@/lib/store";
 import { callLLM } from "@/lib/ai/providers";
@@ -19,7 +19,10 @@ export default function EngineSettingsSheet({ open, onClose }: { open: boolean; 
   const [f, setF] = useState<EngineSettings>(settings);
   const [show, setShow] = useState(false);
   const [testing, setTesting] = useState(false);
-  useEffect(() => { if (open) setF(settings); }, [open, settings]);
+  useEffect(() => { if (open) { setF(settings); setCustomSel(false); } }, [open, settings]);
+  const CUSTOM = "__custom__";
+  const [customSel, setCustomSel] = useState(false);
+  const isCustom = f.provider === "gemini" && (customSel || (!!f.model && !GEMINI_MODELS.some((m) => m.id === f.model)));
 
   const save = async () => { await updateSettings({ ...f, apiKey: f.apiKey.trim(), serverUrl: f.serverUrl.trim() }); toast("Motor IA guardado"); onClose(); };
 
@@ -62,7 +65,19 @@ export default function EngineSettingsSheet({ open, onClose }: { open: boolean; 
                 <Button variant="soft" onClick={() => setShow(!show)} aria-label="Mostrar u ocultar clave">{show ? "🙈" : "👁"}</Button>
               </div>
             </Field>
-            <Field label="Modelo" hint={`opcional · por defecto ${DEFAULT_MODELS[f.provider]}`}><Input value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} placeholder={DEFAULT_MODELS[f.provider]} autoCapitalize="none" /></Field>
+            {f.provider === "gemini" ? (
+              <>
+                <Field label="Modelo" hint="con reintento y fallback automático">
+                  <select value={isCustom ? CUSTOM : f.model || DEFAULT_MODELS.gemini} onChange={(e) => { const c = e.target.value === CUSTOM; setCustomSel(c); setF({ ...f, model: c ? (isCustom ? f.model : "") : e.target.value }); }} className="min-h-[44px] w-full rounded-xl border border-ink-600 bg-ink-800 px-3 text-[16px] text-white focus:border-brand-500 focus:outline-none" aria-label="Modelo de Gemini">
+                    {GEMINI_MODELS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                    <option value={CUSTOM}>Personalizado…</option>
+                  </select>
+                </Field>
+                {isCustom && <Field label="ID del modelo personalizado"><Input value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} placeholder="gemini-…" autoCapitalize="none" spellCheck={false} /></Field>}
+              </>
+            ) : (
+              <Field label="Modelo" hint={`opcional · por defecto ${DEFAULT_MODELS[f.provider]}`}><Input value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} placeholder={DEFAULT_MODELS[f.provider]} autoCapitalize="none" /></Field>
+            )}
             <p className="rounded-xl bg-ink-800 p-3 text-xs text-zinc-400">⚠️ Tu clave se envía directamente al proveedor desde el móvil. Úsala solo en dispositivos de confianza y con un límite de gasto. Voz: Gemini u OpenAI (Anthropic no admite audio).</p>
           </>
         )}

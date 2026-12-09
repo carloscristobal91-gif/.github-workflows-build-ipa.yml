@@ -3,7 +3,7 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import type { AgentContext, AgentRequest, BrandProfile, PipelineEvent, TableName } from "./types";
 import { uid } from "./utils";
 import { runPipeline, runSkill } from "./ai/agent";
-import { AIConfig, DEFAULT_MODELS } from "./ai/providers";
+import { AIConfig, DEFAULT_MODELS, ModelNotice } from "./ai/providers";
 import { kvGet, kvSet } from "./kv";
 import { effectiveBase, EngineSettings } from "./settings";
 
@@ -123,6 +123,9 @@ export function localAIConfig(st: EngineSettings): AIConfig {
 }
 
 export class AgentClient {
+  /** Aviso discreto cuando respondió el modelo secundario. */
+  notify: ((n: ModelNotice) => void) | null = null;
+
   constructor(
     private getToken: () => Promise<string | null>,
     private getContext: () => Promise<AgentContext>,
@@ -142,6 +145,10 @@ export class AgentClient {
     return st.mode !== "server";
   }
 
+  private deviceConfig(): AIConfig {
+    return { ...localAIConfig(this.getSettings()), onNotice: (n) => this.notify?.(n) };
+  }
+
   private url() {
     return `${effectiveBase(this.getSettings())}/api/agent`;
   }
@@ -154,20 +161,21 @@ export class AgentClient {
   }
 
   async run<T = any>(skill: AgentRequest["skill"], input: Record<string, any>): Promise<T> {
-    if (this.onDevice) return (await runSkill(localAIConfig(this.getSettings()), skill as any, input, await this.getContext())) as T;
+    if (this.onDevice) return (await runSkill(this.deviceConfig(), skill as any, input, await this.getContext())) as T;
     this.checkServer();
     const body: AgentRequest = { skill, input };
     if (isLocalMode) body.context = await this.getContext();
     const res = await fetch(this.url(), { method: "POST", headers: await this.headers(), body: JSON.stringify(body) });
     const json = await res.json().catch(() => ({ ok: false, error: "Respuesta inválida del servidor" }));
     if (!res.ok || !json.ok) throw new Error(json.error || `Error ${res.status}`);
+    if (json.notice) this.notify?.(json.notice);
     return json.data as T;
   }
 
   /** Flujo completo con eventos de progreso (streaming NDJSON en modo servidor). */
   async pipeline(input: Record<string, any>, onEvent: (e: PipelineEvent) => void): Promise<void> {
     if (this.onDevice) {
-      const cfg = localAIConfig(this.getSettings());
+      const cfg = this.deviceConfig();
       const result = await runPipeline(cfg, input, await this.getContext(), { onStep: (step) => onEvent({ type: "step", step }) });
       onEvent({ type: "done", result, demo: cfg.demo, provider: cfg.demo ? "demo" : cfg.provider });
       return;
@@ -180,7 +188,12 @@ export class AgentClient {
       const j = await res.json().catch(() => ({}));
       throw new Error(j.error || `Error ${res.status}`);
     }
-    const emit = (line: string) => { const l = line.trim(); if (l) onEvent(JSON.parse(l)); };
+    const emit = (line: string) => {
+      const l = line.trim();
+      if (!l) return;
+      const ev = JSON.parse(l);
+      if (ev.type === "notice") this.notify?.(ev); else onEvent(ev);
+    };
     // CapacitorHttp (nativo) no expone streaming: se procesa el cuerpo completo al terminar.
     if (!res.body) { (await res.text()).split("\n").forEach(emit); return; }
     const reader = res.body.getReader();
