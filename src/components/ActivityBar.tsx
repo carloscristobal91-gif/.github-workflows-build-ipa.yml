@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
+import { diag } from "@/lib/diag";
+import { useSyncExternalStore } from "react";
 import { phaseText } from "@/lib/phases";
 import { Button, Spinner } from "./ui";
 
@@ -9,6 +11,7 @@ export interface Activity { id: number; skill: string; startedAt: number; overri
 export default function ActivityBar({ activities, onCancel }: { activities: Activity[]; onCancel: () => void }) {
   const [now, setNow] = useState(() => Date.now());
   const act = activities[activities.length - 1];
+  const d = useSyncExternalStore(diag.subscribe, diag.get, diag.get);
   useEffect(() => {
     if (!act) return;
     setNow(Date.now());
@@ -24,6 +27,7 @@ export default function ActivityBar({ activities, onCancel }: { activities: Acti
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">{act.override ?? phaseText(act.skill, secs)}</div>
           <div className="text-[11px] tabular-nums text-zinc-500">{secs} s</div>
+          {d.line && <div className="select-text break-all font-mono text-[10px] leading-tight text-brand-300/80" data-testid="diag-line">{d.line}</div>}
         </div>
         <Button size="sm" variant="ghost" onClick={onCancel} aria-label="Cancelar generación">✕ Cancelar</Button>
       </div>

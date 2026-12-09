@@ -1,14 +1,16 @@
 "use client";
 import { useEffect, useState } from "react";
-import { DEFAULT_MODELS, listGeminiModels, Provider } from "@/lib/ai/providers";
+import { DEFAULT_MODELS, GEMINI_FALLBACK_MODEL, listGeminiModels, Provider } from "@/lib/ai/providers";
 import { effectiveBase, EngineMode, EngineSettings } from "@/lib/settings";
 import { isLocalMode, localAIConfig } from "@/lib/store";
+import { getActiveAIConfig, saveActiveAIConfig } from "@/lib/aiConfig";
+import { diag } from "@/lib/diag";
 import { callLLM } from "@/lib/ai/providers";
 import { useApp } from "./AppContext";
 import { Badge, Button, Chip, Field, Input, Sheet } from "./ui";
 
 const MODES: { id: EngineMode; label: string; desc: string }[] = [
-  { id: "direct", label: "🔑 Clave propia", desc: "La app llama directamente a Gemini, OpenAI o Anthropic con tu API key. No necesita servidor." },
+  { id: "byok", label: "🔑 Clave propia", desc: "La app llama directamente a Gemini, OpenAI o Anthropic con tu API key. No necesita servidor." },
   { id: "server", label: "☁️ Servidor", desc: "Usa /api/agent de tu despliegue (la clave vive en el servidor)." },
   { id: "demo", label: "🧪 Demo", desc: "Generadores locales de ejemplo, sin IA real." },
 ];
@@ -30,26 +32,27 @@ export default function EngineSettingsSheet({ open, onClose }: { open: boolean; 
   const test = async () => {
     setTesting(true); setResult(null);
     try {
-      if (f.mode === "direct") {
+      if (f.mode === "byok") {
         const key = f.apiKey.trim();
         if (!key) throw new Error("Introduce tu API key");
-        let model = f.model.trim();
+        // Se guarda el formulario y se prueba con EXACTAMENTE la misma config y callLLM que usan las 13 herramientas.
+        let st = saveActiveAIConfig({ ...f, apiKey: key, serverUrl: f.serverUrl.trim() });
         let note = "";
-        if (f.provider === "gemini") {
-          // 1) Modelos reales de esta clave (GET /v1beta/models) → rellena el selector y elige el más rápido.
+        if (st.provider === "gemini") {
           const list = await listGeminiModels(key);
-          const fastest = list[0].id;
-          model = fastest;
+          const wanted = st.model || DEFAULT_MODELS.gemini;
+          const exists = list.some((m) => m.id === wanted);
+          const model = exists ? wanted : list[0].id; // si el modelo no existe en tu clave, el más rápido real
+          st = saveActiveAIConfig({ ...st, geminiModels: list, model });
           setCustomSel(false);
-          setF((cur) => ({ ...cur, geminiModels: list, model: fastest }));
-          note = ` · ${list.length} modelos disponibles · seleccionado ${fastest}`;
+          setF((cur) => ({ ...cur, geminiModels: list, model }));
+          note = ` · ${list.length} modelos en tu clave${exists ? "" : ` · «${wanted}» no existe → seleccionado ${model}`}`;
         }
-        // 2) Petición real de prueba con el modelo elegido.
-        const cfg = localAIConfig({ ...f, apiKey: key, model });
-        const out = await callLLM(cfg, { system: 'Responde solo con JSON: {"ok":true}', user: "ping", temperature: 0, thinking: false });
+        diag.line(`Modo: Clave propia | Modelo: ${st.model || DEFAULT_MODELS[st.provider]}`);
+        const out = await callLLM(localAIConfig(getActiveAIConfig()), { system: 'Responde solo con JSON: {"ok":true}', user: "ping", temperature: 0, thinking: false });
         if (!out) throw new Error("HTTP 200 pero la respuesta está vacía");
-        setResult({ ok: true, msg: `Conexión OK con ${f.provider}${note}` });
-        toast(`Conexión OK con ${f.provider}`);
+        setResult({ ok: true, msg: `Conexión OK con ${st.provider} (${st.model || DEFAULT_MODELS[st.provider]})${note}` });
+        toast(`Conexión OK con ${st.provider}`);
       } else if (f.mode === "server") {
         const base = effectiveBase(f);
         const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 15000);
@@ -78,7 +81,7 @@ export default function EngineSettingsSheet({ open, onClose }: { open: boolean; 
           ))}
         </div>
 
-        {f.mode === "direct" && (
+        {f.mode === "byok" && (
           <>
             <div className="flex flex-wrap gap-2">{PROVIDERS.map((p) => <Chip key={p.id} active={f.provider === p.id} onClick={() => setF({ ...f, provider: p.id })}>{p.label}</Chip>)}</div>
             <Field label="API key" hint="se guarda solo en este dispositivo">
@@ -91,7 +94,7 @@ export default function EngineSettingsSheet({ open, onClose }: { open: boolean; 
               <>
                 <Field label="Modelo" hint={f.geminiModels.length ? `${f.geminiModels.length} detectados en tu clave` : "pulsa «Probar conexión» para detectarlos"}>
                   <select value={isCustom ? CUSTOM : f.model || (f.geminiModels[0]?.id ?? "")} onChange={(e) => { const c = e.target.value === CUSTOM; setCustomSel(c); setF({ ...f, model: c ? (isCustom ? f.model : "") : e.target.value }); }} className="min-h-[44px] w-full rounded-xl border border-ink-600 bg-ink-800 px-3 text-[16px] text-white focus:border-brand-500 focus:outline-none" aria-label="Modelo de Gemini">
-                    {!f.geminiModels.length && <option value="">{DEFAULT_MODELS.gemini} (por defecto)</option>}
+                    {!f.geminiModels.length && <option value="">{DEFAULT_MODELS.gemini} (por defecto · respaldo {GEMINI_FALLBACK_MODEL})</option>}
                     {f.geminiModels.map((m, i) => <option key={m.id} value={m.id}>{m.id}{i === 0 ? " ⚡ más rápido" : m.speed === "lite" ? " · lite" : ""}</option>)}
                     <option value={CUSTOM}>Personalizado…</option>
                   </select>

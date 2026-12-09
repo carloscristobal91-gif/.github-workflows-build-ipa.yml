@@ -1,3 +1,6 @@
+import { Capacitor, CapacitorHttp } from "@capacitor/core";
+import { diag } from "../diag";
+
 export type Provider = "gemini" | "openai" | "anthropic";
 
 export interface ModelNotice { model: string; primary: string }
@@ -16,13 +19,15 @@ export interface AIConfig {
 }
 
 export const DEFAULT_MODELS: Record<Provider, string> = {
-  // Alias oficial que Google mantiene apuntando al Flash vigente; al probar la conexión se sustituye por un ID real de tu clave.
-  gemini: "gemini-flash-latest",
+  gemini: "gemini-3.8-flash",
   openai: "gpt-4o-mini",
   anthropic: "claude-sonnet-5-5",
 };
 
-/** Límite estricto por petición (AbortController). Con imágenes/audio se duplica. */
+/** Respaldo automático (una sola vez) cuando el modelo principal responde 503. */
+export const GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite";
+
+/** Límite estricto por petición (Promise.race). */
 export const REQUEST_TIMEOUT_MS = 15_000;
 
 export interface GeminiModelInfo { id: string; label: string; thinking: boolean; speed: "lite" | "flash" | "other" }
@@ -66,7 +71,7 @@ export async function listGeminiModels(apiKey: string, signal?: AbortSignal): Pr
 const NO_THINKING_CFG = new Set<string>();
 
 export class ProviderError extends Error {
-  constructor(message: string, public status: number | "timeout" | "network" | "aborted") { super(message); }
+  constructor(message: string, public status: number | "timeout" | "network" | "aborted", public body?: string) { super(message); }
 }
 
 export function getAIConfig(): AIConfig {
@@ -96,28 +101,64 @@ function apiErrorMessage(text: string): string {
   return text.trim().slice(0, 500) || "(sin cuerpo en la respuesta)";
 }
 
-async function http(url: string, init: RequestInit, timeoutMs?: number, external?: AbortSignal): Promise<any> {
+const prettyBody = (text: string) => { try { return JSON.stringify(JSON.parse(text), null, 2).slice(0, 4000); } catch { return text.slice(0, 4000) || "(sin cuerpo)"; } };
+
+/** Transporte: CapacitorHttp nativo en Android (sin CORS ni bloqueos del WebView); fetch en web. */
+async function transport(url: string, init: RequestInit, timeoutMs: number, signal: AbortSignal): Promise<{ status: number; text: string }> {
+  const headers = (init.headers ?? {}) as Record<string, string>;
+  if (Capacitor.isNativePlatform()) {
+    const opts = { url, headers, connectTimeout: timeoutMs, readTimeout: timeoutMs, responseType: "text" as const };
+    const r = init.method === "GET" || !init.body
+      ? await CapacitorHttp.get(opts)
+      : await CapacitorHttp.post({ ...opts, data: JSON.parse(String(init.body)) });
+    return { status: r.status, text: typeof r.data === "string" ? r.data : JSON.stringify(r.data ?? "") };
+  }
+  const res = await fetch(url, { ...init, signal });
+  return { status: res.status, text: await res.text() };
+}
+
+/**
+ * Petición con temporizador REAL (Promise.race): en el WebView de Android un AbortController puede no
+ * interrumpir una conexión DNS/TLS colgada, así que la promesa se rechaza a los `timeoutMs` pase lo que pase.
+ */
+async function http(url: string, init: RequestInit, timeoutMs: number, external?: AbortSignal): Promise<any> {
   if (external?.aborted) throw new ProviderError("Generación cancelada", "aborted");
   const ctrl = new AbortController();
-  const onAbort = () => ctrl.abort();
-  external?.addEventListener("abort", onAbort, { once: true });
-  let timedOut = false;
-  const timer = timeoutMs ? setTimeout(() => { timedOut = true; ctrl.abort(); }, timeoutMs) : null;
-  let res: Response;
-  let text: string;
+  const where = Capacitor.isNativePlatform() ? "red nativa" : "WebView";
+  const host = new URL(url).host.replace("generativelanguage.googleapis.com", "Google API");
+  diag.line(`${diag.get().line.split(" | Red:")[0]} | Red: ${where} | Conectando a ${host}…`);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  const timeout = new Promise<never>((_, rej) => {
+    timer = setTimeout(() => { ctrl.abort(); rej(new ProviderError(`Tiempo de espera agotado: ${host} no respondió en ${Math.round(timeoutMs / 1000)} s`, "timeout")); }, timeoutMs);
+  });
+  const cancelled = new Promise<never>((_, rej) => {
+    onAbort = () => { ctrl.abort(); rej(new ProviderError("Generación cancelada", "aborted")); };
+    external?.addEventListener("abort", onAbort, { once: true });
+  });
+  const work = transport(url, init, timeoutMs, ctrl.signal);
+  work.catch(() => {}); // si la carrera ya terminó, no dejar un rechazo sin atender
+  let out: { status: number; text: string };
   try {
-    res = await fetch(url, { ...init, signal: ctrl.signal });
-    text = await res.text(); // el timeout también cubre la lectura del cuerpo
+    out = await Promise.race([work, timeout, cancelled]);
   } catch (e: any) {
-    if (external?.aborted) throw new ProviderError("Generación cancelada", "aborted");
-    if (timedOut || e?.name === "AbortError") throw new ProviderError(`Tiempo de espera agotado: el proveedor no respondió en ${Math.round((timeoutMs ?? 0) / 1000)} s`, "timeout");
-    throw new ProviderError(`Fallo de red: ${e?.message ?? e}`, "network");
+    const err = e instanceof ProviderError ? e : new ProviderError(`Fallo de red: ${e?.message ?? e}`, "network");
+    if (err.status !== "aborted") diag.error({ title: err.message, detail: `${init.method ?? "POST"} ${host}\n${err.message}` });
+    throw err;
   } finally {
     if (timer) clearTimeout(timer);
-    external?.removeEventListener("abort", onAbort);
+    if (onAbort) external?.removeEventListener("abort", onAbort);
   }
-  if (res.status !== 200) throw new ProviderError(`HTTP ${res.status} · ${apiErrorMessage(text)}`, res.status);
-  try { return JSON.parse(text); } catch { throw new ProviderError("HTTP 200 pero la respuesta no es JSON válido", 502); }
+  diag.line(`${diag.get().line.split(" | Red:")[0]} | Red: ${where} | ${host} respondió HTTP ${out.status}`);
+  if (out.status !== 200) {
+    const msg = `HTTP ${out.status} · ${apiErrorMessage(out.text)}`;
+    diag.error({ title: msg, detail: `HTTP ${out.status} (${host})\n${prettyBody(out.text)}` });
+    throw new ProviderError(msg, out.status, out.text);
+  }
+  try { return JSON.parse(out.text); } catch {
+    diag.error({ title: "HTTP 200 pero la respuesta no es JSON", detail: out.text.slice(0, 4000) });
+    throw new ProviderError("HTTP 200 pero la respuesta no es JSON válido", 502, out.text);
+  }
 }
 
 /** Llama al LLM configurado y devuelve el texto bruto de la respuesta. */
@@ -125,7 +166,7 @@ export async function callLLM(cfg: AIConfig, { system, user, temperature = 0.8, 
   if (!cfg.apiKey) throw new Error("AI_API_KEY no configurada");
   if (cfg.provider === "gemini") {
     const key = cfg.apiKey;
-    const timeout = images.length ? REQUEST_TIMEOUT_MS * 2 : REQUEST_TIMEOUT_MS; // las capturas tardan más en procesarse
+    const timeout = REQUEST_TIMEOUT_MS; // estricto: 15 s por petición
     const post = async (model: string, withThinkingOff: boolean) => {
       const data = await http(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
@@ -150,16 +191,32 @@ export async function callLLM(cfg: AIConfig, { system, user, temperature = 0.8, 
       // Si el modelo devolviera partes de razonamiento, se descartan.
       return parts.filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("");
     };
-    // Sin reintentos ni cambio de modelo: cualquier fallo se propaga tal cual (código HTTP + mensaje de la API).
-    const model = cfg.model;
-    const off = thinking === false && supportsThinking(model) && !NO_THINKING_CFG.has(model);
-    try { return await post(model, off); } catch (e) {
-      // Único reenvío posible: la API dice expresamente que ese modelo no admite thinkingConfig (400).
-      if (off && e instanceof ProviderError && e.status === 400 && /think/i.test(e.message)) { NO_THINKING_CFG.add(model); return post(model, false); }
-      throw e;
+    const attempt = async (model: string) => {
+      diag.line(`Modo: Clave propia | Modelo: ${model}`);
+      const off = thinking === false && supportsThinking(model) && !NO_THINKING_CFG.has(model);
+      try { return await post(model, off); } catch (e) {
+        // Único reenvío posible: la API dice expresamente que ese modelo no admite thinkingConfig (400).
+        if (off && e instanceof ProviderError && e.status === 400 && /think/i.test(e.message)) { NO_THINKING_CFG.add(model); return post(model, false); }
+        throw e;
+      }
+    };
+    diag.error(null);
+    try {
+      const out = await attempt(cfg.model);
+      diag.error(null);
+      return out;
+    } catch (e) {
+      // Solo 503 (sobrecarga): UN intento con el modelo de respaldo. Cualquier otro fallo se muestra tal cual.
+      if (!(e instanceof ProviderError && e.status === 503) || cfg.model === GEMINI_FALLBACK_MODEL) throw e;
+      cfg.onPhase?.(`503 en ${cfg.model} · probando ${GEMINI_FALLBACK_MODEL}…`);
+      const out = await attempt(GEMINI_FALLBACK_MODEL);
+      diag.error(null);
+      cfg.onNotice?.({ model: GEMINI_FALLBACK_MODEL, primary: cfg.model });
+      return out;
     }
   }
   if (cfg.provider === "openai") {
+    diag.error(null); diag.line(`Modo: Clave propia | Modelo: ${cfg.model}`);
     const data = await http("https://api.openai.com/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` },
@@ -172,9 +229,10 @@ export async function callLLM(cfg: AIConfig, { system, user, temperature = 0.8, 
           { role: "user", content: images.length ? [{ type: "text", text: user }, ...images.map((i) => ({ type: "image_url", image_url: { url: `data:${i.mime};base64,${i.data}` } }))] : user },
         ],
       }),
-    }, REQUEST_TIMEOUT_MS * (images.length ? 2 : 1), cfg.signal);
+    }, REQUEST_TIMEOUT_MS, cfg.signal);
     return data?.choices?.[0]?.message?.content ?? "";
   }
+  diag.error(null); diag.line(`Modo: Clave propia | Modelo: ${cfg.model}`);
   const data = await http("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-api-key": cfg.apiKey, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
@@ -185,7 +243,7 @@ export async function callLLM(cfg: AIConfig, { system, user, temperature = 0.8, 
       system,
       messages: [{ role: "user", content: images.length ? [...images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mime, data: i.data } })), { type: "text", text: user }] : user }],
     }),
-  }, REQUEST_TIMEOUT_MS * (images.length ? 2 : 1), cfg.signal);
+  }, REQUEST_TIMEOUT_MS, cfg.signal);
   return (data?.content ?? []).map((b: any) => b.text ?? "").join("");
 }
 
@@ -211,7 +269,7 @@ export async function transcribeAudio(cfg: AIConfig, audio: { mime: string; data
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Transcribe literalmente este audio en su idioma original. Devuelve solo la transcripción, sin comentarios." }, { inlineData: { mimeType: audio.mime.split(";")[0], data: audio.data } }] }] }),
-    }, REQUEST_TIMEOUT_MS * 2, cfg.signal);
+    }, REQUEST_TIMEOUT_MS, cfg.signal);
     return (data?.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join("").trim();
   }
   const bin = Uint8Array.from(atob(audio.data), (c) => c.charCodeAt(0));
@@ -220,7 +278,7 @@ export async function transcribeAudio(cfg: AIConfig, audio: { mime: string; data
   form.append("file", new Blob([bin], { type: audio.mime.split(";")[0] }), `idea.${ext}`);
   form.append("model", "whisper-1");
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS * 2);
+  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
   try {
     const res = await fetch("https://api.openai.com/v1/audio/transcriptions", { method: "POST", headers: { Authorization: `Bearer ${cfg.apiKey}` }, body: form, signal: ctrl.signal });
     const text = await res.text();
@@ -228,6 +286,6 @@ export async function transcribeAudio(cfg: AIConfig, audio: { mime: string; data
     return String(JSON.parse(text).text ?? "").trim();
   } catch (e: any) {
     if (e instanceof ProviderError) throw e;
-    throw new ProviderError(e?.name === "AbortError" ? `Tiempo de espera agotado: el proveedor no respondió en ${REQUEST_TIMEOUT_MS * 2 / 1000} s` : `Fallo de red: ${e?.message ?? e}`, e?.name === "AbortError" ? "timeout" : "network");
+    throw new ProviderError(e?.name === "AbortError" ? `Tiempo de espera agotado: el proveedor no respondió en ${REQUEST_TIMEOUT_MS / 1000} s` : `Fallo de red: ${e?.message ?? e}`, e?.name === "AbortError" ? "timeout" : "network");
   } finally { clearTimeout(timer); }
 }

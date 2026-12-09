@@ -5,6 +5,7 @@ import { haptic } from "@/lib/native";
 import { defaultSettings, effectiveBase, EngineSettings, loadSettings, saveSettings } from "@/lib/settings";
 import { DEFAULT_MODELS } from "@/lib/ai/providers";
 import { AgentClient, createStore, isLocalMode, Store, supabase } from "@/lib/store";
+import ErrorPanel from "./ErrorPanel";
 import ActivityBar, { Activity } from "./ActivityBar";
 import EngineSettingsSheet from "./EngineSettingsSheet";
 import type { AgentContext, BrandProfile, ContentItem, ContentStatus, SkillType } from "@/lib/types";
@@ -66,8 +67,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // Estado del motor según el modo elegido en Ajustes.
   useEffect(() => {
-    if (settings.mode === "demo" || (settings.mode === "direct" && !settings.apiKey.trim())) { setAgentInfo({ provider: "demo", model: null, demo: true }); return; }
-    if (settings.mode === "direct") { setAgentInfo({ provider: settings.provider, model: settings.model.trim() || DEFAULT_MODELS[settings.provider], demo: false }); return; }
+    if (settings.mode === "demo" || (settings.mode === "byok" && !settings.apiKey.trim())) { setAgentInfo({ provider: "demo", model: null, demo: true }); return; }
+    if (settings.mode === "byok") { setAgentInfo({ provider: settings.provider, model: settings.model.trim() || DEFAULT_MODELS[settings.provider], demo: false }); return; }
     const base = effectiveBase(settings);
     if (process.env.NEXT_PUBLIC_STATIC === "1" && !base) { setAgentInfo({ provider: "sin servidor", model: null, demo: true }); return; }
     let live = true;
@@ -105,9 +106,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [store, brand]);
 
   const agent = useMemo(
-    () => new AgentClient(async () => (supabase ? (await supabase.auth.getSession()).data.session?.access_token ?? null : null), getContext, () => settingsRef.current),
+    () => new AgentClient(async () => (supabase ? (await supabase.auth.getSession()).data.session?.access_token ?? null : null), getContext),
     [getContext]
   );
+
+  // Aviso discreto del modelo de respaldo (503 en el principal).
+  useEffect(() => {
+    agent.notify = (n) => toast(`↻ ${n.primary} saturado (503) · respondió ${n.model}`, "info");
+    return () => { agent.notify = null; };
+  }, [agent, toast]);
 
   // Indicador de progreso de las generaciones (fases dinámicas + Cancelar).
   useEffect(() => {
@@ -142,6 +149,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     <C.Provider value={{ session, authReady, store, agent, brand, setBrand, agentInfo, toast, copy, saveContent, dataVersion, bump, signOut, settings, updateSettings, openSettings: () => setSettingsOpen(true) }}>
       {children}
       <ActivityBar activities={activities} onCancel={() => agent.cancelAll()} />
+      <ErrorPanel />
       <EngineSettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <div className="pointer-events-none fixed inset-x-0 z-[60] flex flex-col items-center gap-2 px-4" style={{ bottom: "calc(9.5rem + var(--sab))" }} aria-live="polite">
         {toasts.map((t) => (

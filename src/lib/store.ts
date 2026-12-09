@@ -5,7 +5,8 @@ import { uid } from "./utils";
 import { runPipeline, runSkill } from "./ai/agent";
 import { AIConfig, DEFAULT_MODELS, ModelNotice } from "./ai/providers";
 import { kvGet, kvSet } from "./kv";
-import { effectiveBase, EngineSettings } from "./settings";
+import { effectiveBase } from "./settings";
+import { EngineSettings, getActiveAIConfig } from "./aiConfig";
 
 const URL_ = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const KEY_ = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -116,7 +117,7 @@ export function createStore(userId: string | null): Store {
 /* ───────────── Cliente del agente ───────────── */
 /** Config de IA para los modos que ejecutan el agente en el propio dispositivo (directo / demo). */
 export function localAIConfig(st: EngineSettings): AIConfig {
-  if (st.mode === "direct" && st.apiKey.trim()) {
+  if (st.mode === "byok" && st.apiKey.trim()) {
     return { provider: st.provider, apiKey: st.apiKey.trim(), model: st.model.trim() || DEFAULT_MODELS[st.provider], demo: false };
   }
   return { provider: st.provider, apiKey: null, model: "", demo: true };
@@ -149,8 +150,10 @@ export class AgentClient {
   constructor(
     private getToken: () => Promise<string | null>,
     private getContext: () => Promise<AgentContext>,
-    private getSettings: () => EngineSettings
   ) {}
+
+  /** Siempre la misma lectura síncrona de localStorage (aiConfig.ts). */
+  private getSettings(): EngineSettings { return getActiveAIConfig(); }
 
   /** Aborta todas las generaciones en curso (botón «Cancelar»). */
   cancelAll() {

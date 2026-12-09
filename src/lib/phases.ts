@@ -24,7 +24,7 @@ export const PHASES: Record<string, string[]> = {
 };
 
 export function phaseText(skill: string, elapsedSec: number): string {
-  if (elapsedSec >= 11) return "Esperando al modelo… (se corta a los 15 s y verás el error)";
+  if (elapsedSec >= 11) return "Esperando al modelo… (se corta a los 15 s)";
   const list = PHASES[skill] ?? GENERIC;
   return list[Math.min(list.length - 1, Math.floor(elapsedSec / 3.5))];
 }

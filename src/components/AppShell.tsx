@@ -50,14 +50,9 @@ function Shell() {
 
 export default function AppShell() {
   useEffect(() => {
-    if (!("serviceWorker" in navigator)) return;
-    if (Capacitor.isNativePlatform()) {
-      // APK: el WebView ya sirve los assets empaquetados. Un SW dejaría chunks viejos tras actualizar la app.
-      navigator.serviceWorker.getRegistrations().then((rs) => rs.forEach((r) => r.unregister())).catch(() => {});
-      caches?.keys().then((ks) => ks.forEach((k) => caches.delete(k))).catch(() => {});
-    } else if (process.env.NODE_ENV === "production") {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
-    }
+    // Purga total en CADA arranque: ningún service worker ni caché de versiones anteriores puede servir binarios viejos.
+    try { navigator.serviceWorker?.getRegistrations().then((r) => r.forEach((sw) => sw.unregister())).catch(() => {}); } catch { /* sin SW */ }
+    try { caches?.keys().then((ks) => ks.forEach((k) => caches.delete(k))).catch(() => {}); } catch { /* sin Cache API */ }
   }, []);
   return (
     <AppProvider>
