@@ -11,7 +11,7 @@ export const isShot = (x: unknown): x is CameraShot => CAMERA_SHOTS.includes(x a
 const isMove = (x: unknown): x is CameraMove => x === 'push_in' || x === 'pan' || x === 'impact_shake';
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const ease = (x: number) => { x = clamp(x); return x * x * (3 - 2 * x); };
-const FRUIT_BD: BackdropType[] = ['hacienda_courtyard', 'orchard_sunset', 'luxury_kitchen_mansion', 'rainy_balcony_drama'];
+const FRUIT_BD: BackdropType[] = ['hacienda_candlelit_hall', 'rainy_balcony_drama', 'hacienda_courtyard', 'orchard_sunset', 'luxury_kitchen_mansion'];
 const RX = {
   env: /sobre|carta\b|lacre|cera negra/i, lock: /cerrojo|cerradura|candado|pestillo|cerr[oó] (la puerta|con llave)|con llave|echar la llave/i, light: /linterna/i,
   money: /malet[ií]n|maleta|billetes|fortuna|herencia|millon|dinero en efectivo/i, phone: /m[oó]vil|tel[eé]fono|mensaje|pantalla|llamada|notificaci/i, coffee: /\bcaf[eé]\b|taza/i, citrus: /naranja|lim[oó]n|c[ií]trico|mandarina/i,
@@ -33,7 +33,7 @@ function splitScene(x: MScene, bubble?: (t: string, i: number) => string | null)
   if (best < 0) best = Math.round(mid);
   const a = ws.slice(0, best).join(' '), b = ws.slice(best).join(' ');
   const ttl = cap(words(b.replace(/^[¿¡"«\s]+/, '')).slice(0, 4).join(' ').replace(/[.,;:!?…]+$/, ''));
-  return [{ ...x, text: a, cameraShot: undefined, cameraMove: undefined, keyProp: x.keyProp, sfx: undefined, graphicData: undefined }, { ...x, id: rid(), text: b, title: ttl || x.title, sub: x.sub, speechBubble: bubble ? bubble(b, 1) : null, art: x.art, cartela: undefined, cameraShot: undefined, cameraMove: undefined, keyProp: undefined, sfx: undefined, emotion: undefined, graphicData: undefined }];
+  return [{ ...x, text: a, cameraShot: undefined, cameraMove: undefined, keyProp: x.keyProp, sfx: undefined, graphicData: undefined, dialogue: undefined }, { ...x, id: rid(), text: b, title: ttl || x.title, sub: x.sub, speechBubble: bubble ? bubble(b, 1) : null, art: x.art, cartela: undefined, cameraShot: undefined, cameraMove: undefined, keyProp: undefined, sfx: undefined, emotion: undefined, graphicData: undefined, dialogue: undefined }];
 }
 
 export interface PlanOpts { mood: string; focus: string; bubble?: (t: string, i: number) => string | null; emotions?: string[] }
@@ -66,7 +66,7 @@ export function planCinema(input: MScene[], o: PlanOpts): MScene[] {
     if (i === 0) x.cameraMove = 'push_in';
     x.enter = x.cameraShot === 'wide_establishing' || x.cameraShot === 'confrontation_two_shot' ? (i % 2 ? 'right' : 'left') : 'none';
     const prevSfx = i > 0 ? sc[i - 1].sfx : 'none';
-    x.sfx = x.sfx && ['thunder', 'lock', 'sting', 'none'].includes(x.sfx) ? x.sfx : x.keyProp === 'door_lock' || /cerr[oó] (con )?(llave|cerrojo|la puerta)|cerrojo|candado/i.test(txt) ? 'lock' : RX.thunder.test(txt) ? 'thunder' : (x.cameraMove === 'impact_shake' || RX.twist.test(txt) || i === n - 1) && prevSfx !== 'sting' ? 'sting' : 'none';
+    x.sfx = x.sfx && ['thunder', 'lock', 'sting', 'none'].includes(x.sfx) ? x.sfx : x.keyProp === 'door_lock' || /cerr[oó] (con )?(llave|cerrojo|la puerta)|cerrojo|candado/i.test(txt) ? 'lock' : RX.thunder.test(txt) ? 'thunder' : (x.cameraMove === 'impact_shake' || RX.twist.test(txt) || i === n - 1 || (fruit && ['shocked_gasp', 'heartbroken', 'smug_villain'].includes(x.emotion ?? ''))) && prevSfx !== 'sting' ? 'sting' : 'none';
   });
   return sc;
 }

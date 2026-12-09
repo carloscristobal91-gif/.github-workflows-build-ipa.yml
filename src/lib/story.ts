@@ -61,3 +61,17 @@ export function bubbleFor(text: string, pose?: string, i = 0, fruit = false): st
   const hit = R.find(([r]) => r.test(t)); if (hit) return hit[1];
   return pose === 'surprised' ? '¡No puede ser!' : i % 2 ? null : null;
 }
+
+/** Intercambio A↔B de la Frutinovela: línea del personaje A y réplica del personaje B (breves, aptas para bocadillo). */
+export function fruitDialogue(text: string, i = 0): { a: string; b: string } {
+  const t = text.toLowerCase(); const R: [RegExp, [string, string]][] = [
+    [/traici|enga[nñ]|infiel|mentir/, ['¡¿CÓMO PUDISTE ENGAÑARME?!', '¡NO ES LO QUE PARECE!']], [/herede|testamento|herencia|secreto/, ['¡Exijo la verdad de la herencia!', 'Jamás sabrás mi secreto...']],
+    [/l[aá]grima|llor|desamor|coraz[oó]n/, ['Mi corazón... hecho mermelada', 'Ay, no llores, mi vida']], [/perd[oó]n|amor|beso|rosa/, ['Perdóname, mi amor...', '¡Ya es demasiado tarde!']],
+    [/celos|ella|naranja|abraz/, ['¡Te vi con ella, traidor!', '¡Son solo celos, mi cielo!']], [/boda|altar|casar/, ['¡Esta boda no se celebra!', '¡Que hable ahora o calle!']], [/venganza|jur|villan|malvad/, ['¡Me las pagarás, canalla!', 'Ja, ja, ja... pruébalo.']]];
+  const hit = R.find(([r]) => r.test(t)); if (hit) return { a: hit[1][0], b: hit[1][1] };
+  const D: [string, string][] = [['¡No puede ser, no puede ser!', 'Tranquila... puedo explicarlo.'], ['¿Por qué me haces esto?', '¡Porque el destino lo quiso así!'], ['¡Mírame a los ojos y dilo!', '...No, no puedo mirarte.'], ['¡Todo se acabó entre nosotros!', '¡Espera! ¡No te vayas!']];
+  return { a: D[i % 4][0], b: D[i % 4][1] };
+}
+export function normDialogue(x: any): { a: string; b: string } | undefined {
+  const a = String(x?.a ?? x?.A ?? x?.characterA ?? '').replace(/\s+/g, ' ').trim().slice(0, 44), b = String(x?.b ?? x?.B ?? x?.characterB ?? '').replace(/\s+/g, ' ').trim().slice(0, 44); return a || b ? { a, b } : undefined;
+}
