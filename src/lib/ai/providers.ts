@@ -67,8 +67,8 @@ export async function listGeminiModels(apiKey: string, signal?: AbortSignal): Pr
   return out;
 }
 
-/** Modelos que rechazaron thinkingConfig (no se vuelve a enviar). */
-const NO_THINKING_CFG = new Set<string>();
+/** Nivel de payload que acepta cada modelo (0 = completo). Evita repetir peticiones 400 en cada llamada. */
+const GEMINI_LEVEL = new Map<string, number>();
 
 export class ProviderError extends Error {
   constructor(message: string, public status: number | "timeout" | "network" | "aborted", public body?: string) { super(message); }
@@ -87,7 +87,7 @@ export interface LLMCall {
   user: string;
   temperature?: number;
   images?: LLMImage[];
-  /** false = desactiva el razonamiento (thinkingBudget 0) para respuestas rápidas. */
+  /** Sin efecto: thinkingConfig ya no se envía (algunos modelos lo rechazan con 400). */
   thinking?: boolean;
 }
 
@@ -103,17 +103,22 @@ function apiErrorMessage(text: string): string {
 
 const prettyBody = (text: string) => { try { return JSON.stringify(JSON.parse(text), null, 2).slice(0, 4000); } catch { return text.slice(0, 4000) || "(sin cuerpo)"; } };
 
+/** Petición HTTP: `data` es un objeto JS plano (se serializa en el transporte). */
+interface HttpInit { method?: string; headers?: Record<string, string>; data?: unknown; body?: BodyInit | null }
+
 /** Transporte: CapacitorHttp nativo en Android (sin CORS ni bloqueos del WebView); fetch en web. */
-async function transport(url: string, init: RequestInit, timeoutMs: number, signal: AbortSignal): Promise<{ status: number; text: string }> {
-  const headers = (init.headers ?? {}) as Record<string, string>;
+async function transport(url: string, init: HttpInit, timeoutMs: number, signal: AbortSignal): Promise<{ status: number; text: string }> {
+  const headers = init.headers ?? {};
   if (Capacitor.isNativePlatform()) {
     const opts = { url, headers, connectTimeout: timeoutMs, readTimeout: timeoutMs, responseType: "text" as const };
-    const r = init.method === "GET" || !init.body
+    // `data` = objeto JS plano: CapacitorHttp lo serializa solo (Content-Type: application/json). Nunca JSON.stringify.
+    const r = init.method === "GET" || init.data === undefined
       ? await CapacitorHttp.get(opts)
-      : await CapacitorHttp.post({ ...opts, data: JSON.parse(String(init.body)) });
+      : await CapacitorHttp.post({ ...opts, data: init.data as any });
     return { status: r.status, text: typeof r.data === "string" ? r.data : JSON.stringify(r.data ?? "") };
   }
-  const res = await fetch(url, { ...init, signal });
+  const { data, ...rest } = init;
+  const res = await fetch(url, { ...rest, ...(data !== undefined ? { body: JSON.stringify(data) } : {}), signal });
   return { status: res.status, text: await res.text() };
 }
 
@@ -121,7 +126,7 @@ async function transport(url: string, init: RequestInit, timeoutMs: number, sign
  * Petición con temporizador REAL (Promise.race): en el WebView de Android un AbortController puede no
  * interrumpir una conexión DNS/TLS colgada, así que la promesa se rechaza a los `timeoutMs` pase lo que pase.
  */
-async function http(url: string, init: RequestInit, timeoutMs: number, external?: AbortSignal): Promise<any> {
+async function http(url: string, init: HttpInit, timeoutMs: number, external?: AbortSignal): Promise<any> {
   if (external?.aborted) throw new ProviderError("Generación cancelada", "aborted");
   const ctrl = new AbortController();
   const where = Capacitor.isNativePlatform() ? "red nativa" : "WebView";
@@ -162,43 +167,52 @@ async function http(url: string, init: RequestInit, timeoutMs: number, external?
 }
 
 /** Llama al LLM configurado y devuelve el texto bruto de la respuesta. */
-export async function callLLM(cfg: AIConfig, { system, user, temperature = 0.8, images = [], thinking = true }: LLMCall): Promise<string> {
+export async function callLLM(cfg: AIConfig, { system, user, temperature = 0.8, images = [] }: LLMCall): Promise<string> {
   if (!cfg.apiKey) throw new Error("AI_API_KEY no configurada");
   if (cfg.provider === "gemini") {
     const key = cfg.apiKey;
-    const timeout = REQUEST_TIMEOUT_MS; // estricto: 15 s por petición
-    const post = async (model: string, withThinkingOff: boolean) => {
-      const data = await http(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: system }] },
-            contents: [{ role: "user", parts: [{ text: user }, ...images.map((i) => ({ inlineData: { mimeType: i.mime, data: i.data } }))] }],
-            generationConfig: {
-              temperature,
-              responseMimeType: "application/json", // JSON directo: sin explicaciones ni bloques markdown
-              ...(withThinkingOff ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
-            },
-          }),
-        },
-        timeout,
-        cfg.signal
-      );
-      const parts = data?.candidates?.[0]?.content?.parts;
-      if (!parts) throw new ProviderError("Gemini no devolvió contenido", 502);
-      // Si el modelo devolviera partes de razonamiento, se descartan.
-      return parts.filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("");
+    const wantsJson = /json/i.test(system + " " + user); // JSON estructurado solo si el prompt lo pide
+    const imgParts = images.map((i) => ({ inlineData: { mimeType: i.mime, data: i.data } }));
+    const userText = user.trim() || ".";
+    // Niveles de payload, de más a menos rico. Todos son objetos planos (sin JSON.stringify).
+    const levels: Array<() => Record<string, unknown>> = [];
+    const full = (mime: boolean) => () => ({
+      ...(system.trim() ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+      contents: [{ role: "user", parts: [{ text: userText }, ...imgParts] }],
+      generationConfig: { temperature, maxOutputTokens: 8192, ...(mime ? { responseMimeType: "application/json" } : {}) },
+    });
+    levels.push(full(wantsJson));
+    if (wantsJson) levels.push(full(false)); // 400 → sin responseMimeType
+    // Payload mínimo universal: sin systemInstruction ni generationConfig; el system va dentro del prompt.
+    levels.push(() => ({ contents: [{ role: "user", parts: [{ text: system.trim() ? `${system}\n\n${userText}` : userText }, ...imgParts] }] }));
+    const label = ["completo", wantsJson ? "sin responseMimeType" : "", "mínimo universal"].filter(Boolean);
+
+    const post = async (model: string) => {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+      let lvl = Math.min(GEMINI_LEVEL.get(`${model}|${wantsJson}`) ?? 0, levels.length - 1);
+      for (;;) {
+        try {
+          const data = await http(url, { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, data: levels[lvl]() }, REQUEST_TIMEOUT_MS, cfg.signal);
+          const parts = data?.candidates?.[0]?.content?.parts;
+          if (!parts) throw new ProviderError("Gemini no devolvió contenido", 502, JSON.stringify(data));
+          GEMINI_LEVEL.set(`${model}|${wantsJson}`, lvl); // recuerda el nivel que este modelo acepta
+          return parts.filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("");
+        } catch (e) {
+          // Auto-reparación: HTTP 400 → reintento inmediato con un payload más simple (nunca por clave inválida).
+          const badKey = e instanceof ProviderError && /api key|API_KEY/i.test(e.message);
+          if (e instanceof ProviderError && e.status === 400 && !badKey && lvl < levels.length - 1) {
+            lvl++;
+            cfg.onPhase?.(`HTTP 400 · reintentando con payload ${label[lvl]}…`);
+            diag.line(`Modo: Clave propia | Modelo: ${model} | HTTP 400 → payload ${label[lvl]}`);
+            continue;
+          }
+          throw e;
+        }
+      }
     };
     const attempt = async (model: string) => {
       diag.line(`Modo: Clave propia | Modelo: ${model}`);
-      const off = thinking === false && supportsThinking(model) && !NO_THINKING_CFG.has(model);
-      try { return await post(model, off); } catch (e) {
-        // Único reenvío posible: la API dice expresamente que ese modelo no admite thinkingConfig (400).
-        if (off && e instanceof ProviderError && e.status === 400 && /think/i.test(e.message)) { NO_THINKING_CFG.add(model); return post(model, false); }
-        throw e;
-      }
+      return post(model);
     };
     diag.error(null);
     try {
@@ -220,7 +234,7 @@ export async function callLLM(cfg: AIConfig, { system, user, temperature = 0.8, 
     const data = await http("https://api.openai.com/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.apiKey}` },
-      body: JSON.stringify({
+      data: ({
         model: cfg.model,
         temperature,
         response_format: { type: "json_object" },
@@ -236,7 +250,7 @@ export async function callLLM(cfg: AIConfig, { system, user, temperature = 0.8, 
   const data = await http("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-api-key": cfg.apiKey, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
-    body: JSON.stringify({
+    data: ({
       model: cfg.model,
       max_tokens: 4096,
       temperature,
@@ -268,7 +282,7 @@ export async function transcribeAudio(cfg: AIConfig, audio: { mime: string; data
     const data = await http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Transcribe literalmente este audio en su idioma original. Devuelve solo la transcripción, sin comentarios." }, { inlineData: { mimeType: audio.mime.split(";")[0], data: audio.data } }] }] }),
+      data: ({ contents: [{ role: "user", parts: [{ text: "Transcribe literalmente este audio en su idioma original. Devuelve solo la transcripción, sin comentarios." }, { inlineData: { mimeType: audio.mime.split(";")[0], data: audio.data } }] }] }),
     }, REQUEST_TIMEOUT_MS, cfg.signal);
     return (data?.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? "").join("").trim();
   }
