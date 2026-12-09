@@ -23,6 +23,7 @@ import { elevenTTS, geminiTTS, llmJSON, openaiTTS, useAiStatus } from '../lib/ap
 import { castVoice, GEMINI_VOICES, ELEVEN_DEFAULT, ELEVEN_PREMADE, getSettings, hasLLMKey, llmProviderNow, premadeVoiceOr, useSettings } from '../lib/settings';
 import { lastRecording, runFor, startRecording } from '../lib/recorder';
 import { registerAgent } from '../lib/agents';
+import ProductionPanel, { ScenePrompt } from '../components/ProductionPanel';
 import { PHASES, acceptStale, addSuggestion, getProject, isStale, lockReason, markDone, resetProject, setCur, setPhase, useP, useProject, userContext, type MScene, type Focus, type PhaseId as PId } from '../lib/project';
 import SuggestPanel from '../components/SuggestPanel';
 import { BlobVideo } from '../components/SafeVideo';
@@ -559,10 +560,12 @@ export default function Montage({ active }: { active: boolean }) {
                     <div className="grid grid-cols-2 gap-2"><select value={sc.pose ?? ''} onChange={(e) => patch(i, { pose: e.target.value || undefined })} className="h-11 px-2 rounded-xl bg-ink-700 border border-white/10 outline-none text-sm" aria-label="Pose del personaje"><option value="">Pose automática</option>{POSES.map((p) => <option key={p} value={p}>{POSE_LABEL[p]}</option>)}</select>
                     <select value={sc.prop ?? ''} onChange={(e) => patch(i, { prop: e.target.value || undefined })} className="h-11 px-2 rounded-xl bg-ink-700 border border-white/10 outline-none text-sm" aria-label="Objeto de la escena"><option value="">Sin objeto</option>{PROPS.filter((x) => x !== 'none').map((p) => <option key={p} value={p}>{PROP_LABEL[p]}</option>)}</select></div>
                     <select value={sc.cstyle ?? ''} onChange={(e) => patch(i, { cstyle: e.target.value || undefined })} className="w-full h-11 px-2 rounded-xl bg-ink-700 border border-white/10 outline-none text-sm" aria-label="Vestuario del personaje"><option value="">Vestuario automático según el tema</option>{STYLES.map((p) => <option key={p} value={p}>{STYLE_LABEL[p]}</option>)}</select></div>
+                  <ScenePrompt sc={sc} i={i} />
                 </Card>
               ))}
               <Btn variant="ghost" className="w-full" onClick={() => setScenes((x) => [...x, { id: Math.random().toString(36).slice(2), cat: 'text', text: 'Nueva escena', title: 'Título', sub: '' }])}><Plus size={17} /> Añadir escena</Btn>
             </div>
+            <ProductionPanel scenes={scenes} />
             {fruitBadge}
             <SuggestPanel phase="script" disabled={!scenes.length} />
             <div className="grid grid-cols-2 gap-2"><Btn variant="ghost" onClick={() => setUi(0)}><ArrowLeft size={16} /> Atrás</Btn><Btn variant="primary" onClick={() => { markDone('script'); setUi(2); }} disabled={!scenes.length}>Siguiente</Btn></div>
