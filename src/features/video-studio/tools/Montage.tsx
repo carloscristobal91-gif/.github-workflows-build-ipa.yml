@@ -26,6 +26,7 @@ import { registerAgent } from '../lib/agents';
 import BlenderBridge from '../components/BlenderBridge';
 import { EngineOptions } from '../components/TtsEnginesPanel';
 import { TONE_LIST, TONE_SHORT, toneProfile, type VoiceTone } from '../lib/tones';
+import { heavyBusy } from '../lib/busy';
 import { checkVoiceStudio } from '../lib/voicestudio';
 import { ENGINE_LABEL, ENGINE_PILL, bridgeSynth, checkBridge, engineProblem, isBridgeEngine, BRIDGE_ENGINES, type BridgeEngine } from '../lib/ttsEngines';
 import { buildJob, drawSpeech, exportBlenderPackage, jobSig, renderOnBlender } from '../lib/blender';
@@ -183,7 +184,7 @@ export default function Montage({ active }: { active: boolean }) {
   useEffect(() => {
     if (!cv || !active) return; const g = cv.getContext('2d')!; let raf = 0;
     const loop = () => {
-      raf = requestAnimationFrame(loop); if (rendering.current) return; const sc = S.current.scenes;
+      raf = requestAnimationFrame(loop); if (rendering.current || heavyBusy()) return; const sc = S.current.scenes; // pausa mientras Kokoro se inicializa
       if (!sc.length) { drawMotionScene(g, w, h, (performance.now() / 1000) % 4, 4, { title: 'Tu idea en vídeo', sub: 'Elige un ejemplo', art: 'rocket' }, { pal: curPal(), idx: 0, total: 1 }); return; }
       const durs = sc.map((s) => estDur(s, S.current.rate)), T = durs.reduce((a, b) => a + b, 0); const t = (performance.now() / 1000) % T;
       let acc = 0, i = 0; while (i < sc.length - 1 && t >= acc + durs[i]) { acc += durs[i]; i++; }

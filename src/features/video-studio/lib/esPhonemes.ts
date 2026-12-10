@@ -98,3 +98,12 @@ export function phonemizeEs(text: string): string {
   return out.join(' ').replace(/ ([.,;:!?"—)])/g, '$1').replace(/\( /g, '(').trim();
 }
 export const _test = { syllables, numToEs };
+
+const SPLIT = /[^.!?…;:]+[.!?…;:]*/g;
+/** Texto → trozos de ≤ ~200 caracteres (frases; si una frase es larga, por comas) para no pasar de 510 tokens. */
+export function chunkText(text: string): string[] {
+  const sents = (text.replace(/\s+/g, ' ').trim().match(SPLIT) ?? [text]).map((s) => s.trim()).filter(Boolean); const out: string[] = []; let cur = '';
+  const flush = () => { if (cur) out.push(cur); cur = ''; };
+  for (const s of sents) { const parts = s.length > 220 ? s.split(/(?<=,)\s+/) : [s]; for (const p of parts) { if ((cur + ' ' + p).length > 200) flush(); cur = cur ? cur + ' ' + p : p; } if (/[.!?…]$/.test(s) && cur.length > 120) flush(); }
+  flush(); return out.filter((c) => /[\p{L}\d]/u.test(c));
+}

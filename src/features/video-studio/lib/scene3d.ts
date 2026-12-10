@@ -1,3 +1,4 @@
+import { heavyBusy } from './busy';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -164,6 +165,7 @@ export class Studio3D {
   }
   loop(now: number) {
     this.raf = requestAnimationFrame(this.loop);
+    if (heavyBusy()) return; // pausa mientras Kokoro se inicializa
     if (now - this.last < 1000 / this.q.fps - 2) return; this.last = now;
     this.update((now - this.t0) / 1000); if (this.userTouched) this.controls.update(); this.renderer.render(this.scene, this.camera);
   }

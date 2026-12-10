@@ -1,3 +1,4 @@
+import { heavyBusy } from '../lib/busy';
 import { canRecord, recordError } from '../lib/caps';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Mic, Wand2, Plus, Trash2, ChevronUp, ChevronDown, Play, Square, Download, Loader2, Pin, Sparkles, Film } from 'lucide-react';
@@ -64,7 +65,7 @@ export default function Hyperframes({ active }: { active: boolean }) {
   useEffect(() => {
     if (!cv || !active) return; const g = cv.getContext('2d')!; let raf = 0;
     const loop = () => {
-      raf = requestAnimationFrame(loop); if (exporting.current) return;
+      raf = requestAnimationFrame(loop); if (exporting.current || heavyBusy()) return;
       const m = mode.current; const now = performance.now() / 1000;
       if (m.t === 'block') drawBlock(g, w, h, (now - m.t0) % (m.b.dur + 0.6) > m.b.dur ? m.b.dur : (now - m.t0) % (m.b.dur + 0.6), m.b, '', '');
       else if (m.t === 'timeline') { const T = totalDuration(scenesRef.current); const tt = (now - m.t0) % (T + 0.8); drawTimeline(g, w, h, Math.min(tt, T - 0.001), scenesRef.current); }

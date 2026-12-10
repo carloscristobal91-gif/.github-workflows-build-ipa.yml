@@ -1,3 +1,4 @@
+import { heavyBusy } from '../lib/busy';
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Video } from 'lucide-react';
 import { useApp } from '../store';
@@ -11,7 +12,7 @@ import type { ToolId } from '../types';
 /** Bucle de animación + grabación a vídeo para los laboratorios (sin conexión). Tras grabar se abre la revisión: Guardar en galería / Usar en Montage. */
 function useLab(active: boolean, W: number, H: number, draw: (g: CanvasRenderingContext2D, t: number) => void, name: string, source: ToolId, secs = 4) {
   const app = useApp(); const ref = useRef<HTMLCanvasElement>(null); const drawRef = useRef(draw); drawRef.current = draw; const [prog, setProg] = useState<number | null>(null); const rec = useRef(false);
-  useEffect(() => { if (!active) return; let raf = 0; const t0 = performance.now(); const loop = () => { const c = ref.current; if (c && !rec.current) drawRef.current(c.getContext('2d')!, ((performance.now() - t0) / 1000) % secs); raf = requestAnimationFrame(loop); }; loop(); return () => cancelAnimationFrame(raf); }, [active, secs]);
+  useEffect(() => { if (!active) return; let raf = 0; const t0 = performance.now(); const loop = () => { const c = ref.current; if (c && !rec.current && !heavyBusy()) drawRef.current(c.getContext('2d')!, ((performance.now() - t0) / 1000) % secs); raf = requestAnimationFrame(loop); }; loop(); return () => cancelAnimationFrame(raf); }, [active, secs]);
   const record = async () => {
     if (!canRecord()) { app.toast(recordError()); return; } const c = ref.current; if (!c) return; rec.current = true; setProg(0);
     try { const r = startRecording(c, 30, null, 5_000_000); const g = c.getContext('2d')!; await runFor(secs, (t) => drawRef.current(g, Math.min(t, secs - 0.001)), setProg); const blob = await r.stop(); await app.addVideo({ blob, name, source, duration: secs }); }

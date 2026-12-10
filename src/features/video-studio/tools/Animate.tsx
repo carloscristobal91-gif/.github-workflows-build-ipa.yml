@@ -1,3 +1,4 @@
+import { heavyBusy } from '../lib/busy';
 import { PoseLab } from '../components/ClipLab';
 import { canRecord, recordError } from '../lib/caps';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -67,7 +68,7 @@ export default function Animate({ active }: { active: boolean }) {
     if (!cv || !active) return; let gl: StyleGL; try { gl = new StyleGL(cv); glRef.current = gl; } catch (e: any) { app.toast('WebGL no disponible: ' + e.message); return; }
     if (!demoC.current) { demoC.current = document.createElement('canvas'); }
     let raf = 0; const loop = (ts: number) => {
-      raf = requestAnimationFrame(loop);
+      raf = requestAnimationFrame(loop); if (heavyBusy()) return;
       const t = ts / 1000, { intensity: I, custom: cs } = state.current, sk = styleRef.current;
       const v = vid.current; let tex: TexImageSource, sw: number, sh: number;
       if (v && v.readyState >= 2) { tex = v; sw = v.videoWidth; sh = v.videoHeight; }
