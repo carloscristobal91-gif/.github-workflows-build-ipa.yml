@@ -27,7 +27,7 @@ import BlenderBridge from '../components/BlenderBridge';
 import { EngineOptions } from '../components/TtsEnginesPanel';
 import { TONE_LIST, TONE_SHORT, toneProfile, type VoiceTone } from '../lib/tones';
 import { checkVoiceStudio } from '../lib/voicestudio';
-import { ENGINE_LABEL, ENGINE_PILL, bridgeBase, bridgeSynth, checkBridge, engineProblem, isBridgeEngine, BRIDGE_ENGINES, type BridgeEngine } from '../lib/ttsEngines';
+import { ENGINE_LABEL, ENGINE_PILL, bridgeSynth, checkBridge, engineProblem, isBridgeEngine, BRIDGE_ENGINES, type BridgeEngine } from '../lib/ttsEngines';
 import { buildJob, drawSpeech, exportBlenderPackage, jobSig, renderOnBlender } from '../lib/blender';
 import ProductionPanel, { HeaderExport, ScenePrompt } from '../components/ProductionPanel';
 import { PHASES, acceptStale, addSuggestion, getProject, isStale, lockReason, markDone, resetProject, setCur, setPhase, useP, useProject, userContext, type MScene, type Focus, type PhaseId as PId } from '../lib/project';
@@ -331,11 +331,12 @@ export default function Montage({ active }: { active: boolean }) {
     }
     if (eng === 'gemini' && !getSettings().geminiKey) throw new ApiError('nokey', 'Para la voz Gemini pega tu clave de Gemini en Ajustes', undefined, ENGN.gemini);
     let note: string | null = null;
-    const fbFor = (): TEng => (getSettings().geminiKey ? 'gemini' : bridgeBase() && eng !== 'kokoro' ? 'kokoro' : nativeTtsSupported() ? 'native' : 'none');
+    const fbFor = (): TEng => (getSettings().geminiKey ? 'gemini' : eng !== 'kokoro' ? 'kokoro' : nativeTtsSupported() ? 'native' : 'none');
     if (isBridgeEngine(eng)) { // motor abierto: comprueba configuración y que el servidor responda; si no, respaldo automático
       let why = engineProblem(eng);
       if (!why && eng === 'voicestudio') { const v = await checkVoiceStudio(true); why = v.ok ? '' : v.msg; }
-      else if (!why && !(eng === 'ttsopen' && getSettings().ttsopenUrl)) { const c = await checkBridge(); const info = c.engines?.[eng]; why = !c.ok ? c.msg : eng === 'ttsopen' ? (info?.configured ? '' : 'TTSOpen no está configurado en el servidor (TTSOPEN_URL)') : info?.installed ? '' : `${ENGINE_LABEL[eng]} no está instalado en el servidor (usa la imagen «-tts»)`; }
+      else if (!why && eng === 'kokoro' && !getSettings().kokoroUrl) { /* local: se carga bajo demanda en la primera síntesis */ }
+      else if (!why && !(eng === 'ttsopen' && getSettings().ttsopenUrl)) { const c = await checkBridge(eng === 'kokoro' ? getSettings().kokoroUrl : undefined); const info = c.engines?.[eng]; why = !c.ok ? c.msg : eng === 'ttsopen' ? (info?.configured ? '' : 'TTSOpen no está configurado en el servidor (TTSOPEN_URL)') : info?.installed ? '' : `${ENGINE_LABEL[eng]} no está instalado en el servidor (usa la imagen «-tts»)`; }
       if (why) { const fb = fbFor(); logAdd('warn', 'montage', `${ENGINE_LABEL[eng]} no disponible: ${why}. Respaldo: ${ENGN[fb]}`, ENGINE_LABEL[eng]); note = `${ENGINE_LABEL[eng]} no disponible (${why}). Se usa ${ENGN[fb]}.`; app.toast(`⚠️ ${ENGINE_LABEL[eng]} no responde. Se usa ${ENGN[fb]}.`); eng = fb; }
     }
     if (eng === 'native') {

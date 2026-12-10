@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2, Plug, Upload } from 'lucide-react';
 import { Btn, Label } from './ui';
 import { setSettings, useSettings } from '../lib/settings';
+import { kokoroDownloaded, loadKokoro, useKokoroState } from '../lib/kokoroLocal';
 import { checkVoiceStudio, uploadVoiceStudioSample, vsEngines, vsVoices, vsReady, type VsCheck } from '../lib/voicestudio';
 import { ENGINE_LABEL, KOKORO_VOICES, TTSOPEN_VOICES, bridgeBase, checkBridge, listVoices, uploadVoice, type BridgeCheck, type BridgeEngine } from '../lib/ttsEngines';
 import { toneProfile, type VoiceTone } from '../lib/tones';
@@ -16,7 +17,7 @@ export function EngineOptions({ engine, tone, mood }: { engine: BridgeEngine; to
   const key = engine === 'qwen3' ? 'qwenRef' : 'chatterboxRef';
   return (
     <div className="space-y-2">
-      {engine === 'kokoro' && <div><Label>Voz de Kokoro (español)</Label><select value={s.kokoroVoice} onChange={(e) => setSettings({ kokoroVoice: e.target.value })} className={inp} aria-label="Voz de Kokoro">{KOKORO_VOICES.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select><p className="text-[11px] text-zinc-500 mt-1">Sin cuotas: la voz se genera en tu servidor (puente TTS). El tono ajusta velocidad y altura.</p></div>}
+      {engine === 'kokoro' && <KokoroOptions />}
       {engine === 'voicestudio' && <div><Label>Voz de VoiceStudio</Label>
         <select value={s.voicestudioVoice} onChange={(e) => setSettings({ voicestudioVoice: e.target.value })} className={inp} aria-label="Voz de VoiceStudio">{vsVoices().map((v) => <option key={v.id} value={v.id}>{v.type === 'profile' ? '🎤 ' : ''}{v.name}{v.language ? ` · ${v.language}` : ''}</option>)}</select>
         <p className="text-[11px] text-zinc-400 mt-1">{vsReady() ? 'Sincroniza las voces en Ajustes → Motores de Voz.' : 'Falta la URL del servidor (Ajustes → Motores de Voz).'} Tono → velocidad <b>{pr.speed.toFixed(2)}×</b> + prompt de estilo «{pr.instr.slice(0, 50)}…» + intensidad <b>{pr.exaggeration.toFixed(2)}</b></p></div>}
@@ -71,5 +72,20 @@ export function VoiceStudioCard() {
         <p className="text-[11px] text-zinc-500">Muestra limpia de 5–15 s (máx. 20 s en OmniVoice). Las voces y motores sincronizados se guardan en el dispositivo.</p>
       </div>
     </details>
+  );
+}
+
+/** Kokoro 100 % local (kokoro-js / WASM): voz, estado del modelo y servidor propio opcional. */
+function KokoroOptions() {
+  const s = useSettings(); const k = useKokoroState(); const app = useApp(); const dl = kokoroDownloaded();
+  return (
+    <div className="space-y-2"><Label>Voz de Kokoro (español)</Label>
+      <select value={s.kokoroVoice} onChange={(e) => setSettings({ kokoroVoice: e.target.value })} className={inp} aria-label="Voz de Kokoro">{KOKORO_VOICES.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select>
+      <p className="text-[11px] text-zinc-400">{s.kokoroUrl ? '🌐 Usando tu servidor Kokoro personalizado.' : '📱 Funciona 100 % en el móvil, sin servidor ni cuotas.'} El tono ajusta velocidad y altura.</p>
+      {!s.kokoroUrl && <Btn variant="soft" className="w-full !min-h-[44px] text-xs" disabled={k.phase === 'loading'} onClick={() => loadKokoro().then(() => app.toast('✅ Voz Kokoro lista en este dispositivo')).catch((e) => app.toast('❌ ' + String(e?.message ?? e).slice(0, 110)))}>{k.phase === 'loading' ? <Loader2 size={15} className="animate-spin" /> : null} {k.phase === 'loading' ? `Descargando… ${k.pct}%` : k.phase === 'ready' || dl ? '✅ Modelo descargado · precargar' : '⬇️ Descargar modelo ahora (~90 MB, una vez)'}</Btn>}
+      <details className="rounded-xl bg-white/5 p-2"><summary className="text-[11px] font-bold text-zinc-400 min-h-[32px] flex items-center">Servidor Kokoro propio (opcional)</summary>
+        <input value={s.kokoroUrl} onChange={(e) => setSettings({ kokoroUrl: e.target.value.trim() })} placeholder="Vacío = Kokoro local en el móvil" inputMode="url" autoCapitalize="off" className={inp + ' mt-2'} aria-label="URL de servidor Kokoro propio" />
+        <p className="text-[11px] text-zinc-500 mt-1">Solo si lo rellenas se usa un servidor externo (ruta <code>/tts/kokoro</code> del puente, con el token del puente).</p></details>
+    </div>
   );
 }

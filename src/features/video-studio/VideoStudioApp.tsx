@@ -1,4 +1,5 @@
 "use client";
+import KokoroDownloadBar from './components/KokoroDownloadBar';
 import { useEffect, useRef } from 'react';
 import { ChevronLeft, FlaskConical, Paperclip, Copy } from 'lucide-react';
 import { Settings, GalerIcon, Sparkles } from './icons';
@@ -100,6 +101,7 @@ function Inner({ onClose, attach, reviewVideoId, open, openNonce }: VideoStudioP
       </main>
       <button onClick={() => app.setChatOpen(true)} aria-label="Asistente" className="absolute right-4 bottom-[84px] z-40 w-[60px] h-[60px] rounded-full bg-gradient-to-br from-brand to-brand-hot grid place-items-center shadow-xl shadow-brand/40"><Sparkles size={26} /></button>
       <BottomNav />
+      <KokoroDownloadBar />
       {toastMsg && <div className="absolute top-14 left-4 right-4 z-[70] bg-zinc-100 text-black text-sm font-semibold rounded-2xl px-4 py-3 shadow-2xl fade-enter text-center">{toastMsg}</div>}
       <ErrorBoundary name="Galería"><GallerySheet /></ErrorBoundary><ErrorBoundary name="Ajustes"><SettingsSheet /></ErrorBoundary><ErrorBoundary name="Asistente"><ChatSheet /></ErrorBoundary><ErrorBoundary name="Revisión"><ReviewModal /></ErrorBoundary><ErrorBoundary name="Ejemplos"><SamplesSheet /></ErrorBoundary>
     </div>

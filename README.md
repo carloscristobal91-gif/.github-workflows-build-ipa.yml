@@ -42,3 +42,6 @@ Motor de vídeo integrado desde la rama `claude/ai-video-studio-mobile-ysbuk0` (
 
 ### VoiceStudio (voz local / clonación)
 Ajustes → Motores de Voz → *VoiceStudio (Servidor Local / Docker)*: URL (`http://IP:3900`), PIN/API key fuera de localhost, «Probar conexión y sincronizar voces» (`GET /v1/audio/voices`, cacheado en localStorage) y «Subir muestra» (`POST /profiles`). En el Paso 3 del Estudio aparece el motor «🎙️ VoiceStudio (Local / Clonación)»; si el servidor no responde se usa Gemini/Kokoro con un aviso.
+
+### Kokoro TTS local (v11)
+Kokoro corre 100 % en el WebView con `kokoro-js` (ONNX Runtime Web / WASM, `q8`). El modelo (~90 MB) se descarga la primera vez desde Hugging Face y queda en CacheStorage; el runtime WASM va empaquetado (`public/ort/`, copiado por `scripts/build-static.mjs`). kokoro-js solo fonemiza inglés, así que el español usa `lib/esPhonemes.ts` (reglas propias) + `generate_from_ids()`. El servidor Kokoro externo solo se usa si rellenas «Servidor Kokoro propio».

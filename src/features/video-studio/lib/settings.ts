@@ -51,6 +51,8 @@ export interface Settings {
   ttsBridgeUrl: string;
   ttsBridgeToken: string;
   kokoroVoice: string;
+  /** Servidor Kokoro propio (opcional). Vacío = Kokoro 100 % local en el dispositivo (kokoro-js / WASM). */
+  kokoroUrl: string;
   qwenRef: string;
   chatterboxRef: string;
   /** TTSOpen directo (compatible OpenAI /v1/audio/speech); vacío = vía puente /tts/ttsopen. */
@@ -85,7 +87,7 @@ export interface Settings {
 const KEY = 'avs.settings.v1';
 const DEFAULT: Settings = {
   mode: 'local', llmProvider: 'auto', geminiKey: '', openaiKey: '', falKey: '', elevenKey: '',
-  geminiModel: GEMINI_MODEL, openaiModel: 'gpt-4o-mini', elevenVoice: ELEVEN_DEFAULT, voiceProvider: 'eleven', blenderUrl: '', blenderEngine: 'EEVEE', ttsBridgeUrl: '', ttsBridgeToken: '', kokoroVoice: 'ef_dora', qwenRef: '', chatterboxRef: '', ttsopenUrl: '', ttsopenKey: '', ttsopenVoice: 'alloy', voicestudioUrl: '', voicestudioKey: '', voicestudioEngine: 'omnivoice', voicestudioVoice: 'default', elevenModel: 'eleven_multilingual_v2', elevenVoiceId: '', freeVoice: emptyFree(), geminiTtsModel: 'gemini-2.5-flash-preview-tts',
+  geminiModel: GEMINI_MODEL, openaiModel: 'gpt-4o-mini', elevenVoice: ELEVEN_DEFAULT, voiceProvider: 'eleven', blenderUrl: '', blenderEngine: 'EEVEE', ttsBridgeUrl: '', ttsBridgeToken: '', kokoroVoice: 'ef_dora', kokoroUrl: '', qwenRef: '', chatterboxRef: '', ttsopenUrl: '', ttsopenKey: '', ttsopenVoice: 'alloy', voicestudioUrl: '', voicestudioKey: '', voicestudioEngine: 'omnivoice', voicestudioVoice: 'default', elevenModel: 'eleven_multilingual_v2', elevenVoiceId: '', freeVoice: emptyFree(), geminiTtsModel: 'gemini-2.5-flash-preview-tts',
   replicateKey: '', pexelsKey: '', pixabayKey: '', footage: 'auto', aiProvider: 'fal', aiMode: 't2v',
   falVideoModel: 'fal-ai/kling-video/v1.6/standard/text-to-video', falI2VModel: 'fal-ai/kling-video/v1.6/standard/image-to-video', falImageModel: 'fal-ai/flux/dev',
   repVideoModel: 'kwaivgi/kling-v1.6-standard', repImageModel: 'black-forest-labs/flux-schnell', grade: 'cine',
@@ -94,7 +96,7 @@ const normalize = (x: Settings): Settings => {
   const o = { ...x }; for (const k of KEY_FIELDS) o[k] = cleanKey(o[k]);
   if (!o.geminiModel || /^gemini-[12]\.\d+-flash(-lite)?(-latest)?$/.test(o.geminiModel.trim())) o.geminiModel = GEMINI_MODEL; // modelos retirados para claves nuevas
   if (!o.geminiTtsModel) o.geminiTtsModel = 'gemini-2.5-flash-preview-tts';
-  o.ttsBridgeUrl = String(o.ttsBridgeUrl || '').trim().replace(/\/+$/, ''); o.ttsopenUrl = String(o.ttsopenUrl || '').trim().replace(/\/+$/, ''); o.voicestudioUrl = String(o.voicestudioUrl || '').trim().replace(/\/+$/, '');
+  o.ttsBridgeUrl = String(o.ttsBridgeUrl || '').trim().replace(/\/+$/, ''); o.ttsopenUrl = String(o.ttsopenUrl || '').trim().replace(/\/+$/, ''); o.voicestudioUrl = String(o.voicestudioUrl || '').trim().replace(/\/+$/, ''); o.kokoroUrl = String(o.kokoroUrl || '').trim().replace(/\/+$/, '');
   o.blenderUrl = String(o.blenderUrl || '').trim().replace(/\/+$/, ''); if (o.blenderEngine !== 'CYCLES') o.blenderEngine = 'EEVEE';
   o.geminiModel = o.geminiModel.trim(); o.openaiModel = (o.openaiModel || 'gpt-4o-mini').trim();
   o.freeVoice = Object.fromEntries((Object.keys(emptyFree()) as FreeProvider[]).map((k) => [k, { ...emptyFree()[k], ...(o.freeVoice?.[k] ?? {}) }])) as Record<FreeProvider, FreeVoiceCfg>;

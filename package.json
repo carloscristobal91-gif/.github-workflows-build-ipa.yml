@@ -23,6 +23,7 @@
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@ffmpeg/util": "^0.12.2",
     "@supabase/supabase-js": "^2.120.0",
+    "kokoro-js": "^1.2.1",
     "lucide-react": "^1.89.0",
     "mp4-muxer": "^5.2.2",
     "next": "^15.5.29",
