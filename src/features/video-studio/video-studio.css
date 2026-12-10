@@ -1,0 +1,21 @@
+/* Estilos del Estudio de Vídeo, acotados a .vs-root para no afectar al resto de IG Agent Studio. */
+.vs-root { --safe-t: var(--sat, env(safe-area-inset-top, 0px)); --safe-b: var(--sab, env(safe-area-inset-bottom, 0px)); color-scheme: dark; touch-action: manipulation; overscroll-behavior: none; font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+.vs-root * { scrollbar-width: none; }
+.vs-root *::-webkit-scrollbar { display: none; }
+.vs-root button { cursor: pointer; user-select: none; }
+.vs-root button:active:not(:disabled) { transform: scale(0.97); }
+.vs-root button:disabled { opacity: 0.45; cursor: not-allowed; }
+.vs-root input, .vs-root textarea, .vs-root select { font-size: 16px; }
+.vs-root input[type='range'] { -webkit-appearance: none; appearance: none; width: 100%; height: 44px; background: transparent; touch-action: pan-y; }
+.vs-root input[type='range']::-webkit-slider-runnable-track { height: 14px; border-radius: 9999px; background: linear-gradient(90deg, #8b5cf6 var(--p, 50%), #2b2b3a var(--p, 50%)); }
+.vs-root input[type='range']::-moz-range-track { height: 14px; border-radius: 9999px; background: #2b2b3a; }
+.vs-root input[type='range']::-moz-range-progress { height: 14px; border-radius: 9999px; background: #8b5cf6; }
+.vs-root input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; width: 32px; height: 32px; margin-top: -9px; border-radius: 9999px; background: #fff; border: 4px solid #8b5cf6; box-shadow: 0 2px 10px #0008; }
+.vs-root input[type='range']::-moz-range-thumb { width: 24px; height: 24px; border-radius: 9999px; background: #fff; border: 4px solid #8b5cf6; }
+.vs-root .sheet-enter { animation: vsSheetUp 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes vsSheetUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+.vs-root .fade-enter { animation: vsFadeIn 0.2s ease-out; }
+@keyframes vsFadeIn { from { opacity: 0; } to { opacity: 1; } }
+.vs-root .pb-safe { padding-bottom: calc(var(--safe-b) + 0.5rem); }
+.vs-root .shimmer { background: linear-gradient(90deg, #16161f 25%, #22222f 50%, #16161f 75%); background-size: 200% 100%; animation: vsShimmer 1.2s infinite; }
+@keyframes vsShimmer { to { background-position: -200% 0; } }

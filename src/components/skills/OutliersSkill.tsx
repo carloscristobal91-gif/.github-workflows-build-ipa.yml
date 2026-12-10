@@ -13,7 +13,7 @@ interface Row { handle: string; reels: string }
 const blank = (): Row => ({ handle: "", reels: "" });
 
 export default function OutliersSkill({ onUseIdea }: { onUseIdea?: (idea: string) => void }) {
-  const { agent, store, toast, dataVersion, bump } = useApp();
+  const { agent, store, toast, dataVersion, bump, openStudio } = useApp();
   const [mode, setMode] = useState<"form" | "text">("form");
   const [rows, setRows] = useState<Row[]>(Array.from({ length: MIN_ACCOUNTS }, blank));
   const [free, setFree] = useState("");
@@ -22,6 +22,7 @@ export default function OutliersSkill({ onUseIdea }: { onUseIdea?: (idea: string
   const [calc, setCalc] = useState<{ all: OutlierResult[]; winners: OutlierResult[]; medians: Record<string, number> } | null>(null);
   const [saved, setSaved] = useState<ViralOutlier[]>([]);
   const [adapting, setAdapting] = useState<string | null>(null);
+  const [mounting, setMounting] = useState<string | null>(null);
 
   useEffect(() => { store.list<ViralOutlier>("viral_outliers", { order: "outlier_ratio", limit: 30 }).then(setSaved).catch(() => {}); }, [store, dataVersion]);
 
@@ -86,6 +87,14 @@ export default function OutliersSkill({ onUseIdea }: { onUseIdea?: (idea: string
     } catch (e: any) { toast(e.message, "err"); } finally { setBusy(""); if (fileRef.current) fileRef.current.value = ""; }
   };
 
+  /** Outlier → guion de reel (agente) → storyboard del Estudio de Vídeo con la memoria de marca. */
+  const mountReel = async (o: ViralOutlier) => {
+    setMounting(o.id);
+    try {
+      const reel = await agent.run<any>("reel", { idea: o.adapted_idea || o.reel_topic, outlier: `${o.competitor_handle} · "${o.reel_topic}" · ${o.views} vistas (${Number(o.outlier_ratio).toFixed(1)}× su mediana)` });
+      await openStudio({ reel });
+    } catch (e: any) { toast(e.message, "err"); } finally { setMounting(null); }
+  };
   const adapt = async (o: ViralOutlier) => {
     setAdapting(o.id);
     try {
@@ -152,8 +161,9 @@ export default function OutliersSkill({ onUseIdea }: { onUseIdea?: (idea: string
                 {o.adapted_idea && <p className="mt-2 rounded-xl bg-ink-800 p-3 text-[14px] leading-relaxed">💡 {o.adapted_idea}</p>}
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   <Button size="sm" variant="soft" loading={adapting === o.id} onClick={() => adapt(o)}>🔄 Versión adaptada</Button>
-                  <Button size="sm" variant="primary" onClick={() => onUseIdea?.(o.adapted_idea || o.reel_topic)}>🎬 Crear reel</Button>
+                  <Button size="sm" variant="soft" onClick={() => onUseIdea?.(o.adapted_idea || o.reel_topic)}>✍️ Crear guion</Button>
                 </div>
+                <Button className="mt-2" size="sm" variant="primary" block loading={mounting === o.id} onClick={() => mountReel(o)}>🎬 Montar Reel con IA</Button>
               </Card>
             ))}
           </div>

@@ -7,3 +7,5 @@ next-env.d.ts
 out/
 *.apk
 dist/
+__pycache__/
+*.pyc

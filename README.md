@@ -28,3 +28,14 @@ Sin variables de entorno la app guarda en `localStorage` y el agente usa generad
 - `npx cap sync android` copia `out/` al proyecto `android/`; `cd android && ./gradlew assembleDebug` genera `app-debug.apk` (requiere JDK 21 y Android SDK).
 - **CI:** `.github/workflows/build-apk.yml` compila la APK en cada push y la sube como artifact (pestaña Actions). Variables opcionales en el repo: `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_SUPABASE_URL` (variables) y `NEXT_PUBLIC_SUPABASE_ANON_KEY` (secret).
 - En Vercel usa como comando de build `npm run build:web`.
+
+## 🎬 Estudio de Vídeo / Reels (Crear → Estudio de Vídeo / Reels)
+
+Motor de vídeo integrado desde la rama `claude/ai-video-studio-mobile-ysbuk0` (v32) en `src/features/video-studio/`:
+
+- **Modos visuales:** Mixto (híbrido), Claude Editorial, Infografía & Diagramas, Personajes Animados, Fotonovela, Realista / Stock, Frutinovela y Blender 3D remoto (`blender-bridge/`).
+- **Voz:** Gemini TTS, Kokoro, Qwen3-TTS, Chatterbox, TTSOpen y voz nativa de Android + selector «🎭 Tono / Actuación de voz».
+- **Historia:** Completo vs Por capítulos, Cierre interactivo, música temática con auto-ducking y SFX, sincronía con `decodeAudioData`, export MP4 determinista (`mp4-muxer` / WebCodecs) y **Guardar en galería** (MediaStore, plugin `VideoExport`).
+- **Conexión con las skills:** «🎬 Montar Reel con IA» (Guionista de Reels, Detector de Outliers, flujo 1-Click y Biblioteca) vuelca hook, desarrollo, texto en pantalla, beat sheet y segundos objetivo + Memoria de Marca (nicho, público, tono, palabras prohibidas) en el storyboard. Desde el Planificador, «Abrir en Estudio de Vídeo» permite adjuntar el `.mp4` y su Copy & SEO al día.
+- **Ajustes unificados** (Ajustes de Motor IA): claves Gemini / OpenAI / Anthropic y URLs de los puentes Blender / TTS; el Estudio las lee de ahí.
+- Plugins nativos: `VideoExportPlugin`, `NativeTtsPlugin`, `NativeSpeechPlugin` (`android/app/src/main/java/com/igagent/studio/`).

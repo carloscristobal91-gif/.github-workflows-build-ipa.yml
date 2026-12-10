@@ -2,10 +2,18 @@
 import { Session } from "@supabase/supabase-js";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { haptic } from "@/lib/native";
+import { getActiveAIConfig } from "@/lib/aiConfig";
+import { pushToStudio, startStudioSync } from "@/lib/studioSync";
 import { defaultSettings, effectiveBase, EngineSettings, loadSettings, saveSettings } from "@/lib/settings";
 import { DEFAULT_MODELS } from "@/lib/ai/providers";
 import { AgentClient, createStore, isLocalMode, Store, supabase } from "@/lib/store";
+import dynamic from "next/dynamic";
+import type { ReelImport } from "@/features/video-studio/bridge";
+import type { StudioAttach } from "@/features/video-studio/VideoStudioApp";
 import ErrorPanel from "./ErrorPanel";
+// El Estudio de Vídeo (three, ffmpeg.wasm, mp4-muxer…) solo se descarga la primera vez que se abre.
+const VideoStudio = dynamic(() => import("@/features/video-studio/VideoStudioApp"), { ssr: false });
+export interface OpenStudioOpts { reel?: ReelImport; attach?: StudioAttach | null; reviewVideoId?: string | null }
 import ActivityBar, { Activity } from "./ActivityBar";
 import EngineSettingsSheet from "./EngineSettingsSheet";
 import type { AgentContext, BrandProfile, ContentItem, ContentStatus, SkillType } from "@/lib/types";
@@ -31,6 +39,8 @@ interface Ctx {
   settings: EngineSettings;
   updateSettings: (s: EngineSettings) => Promise<void>;
   openSettings: () => void;
+  /** Abre 🎬 Estudio de Vídeo / Reels; con `reel` monta el guion + memoria de marca en el storyboard. */
+  openStudio: (o?: OpenStudioOpts) => Promise<void>;
 }
 
 const C = createContext<Ctx | null>(null);
@@ -51,6 +61,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [studio, setStudio] = useState<{ mounted: boolean; open: boolean; nonce: number; attach: StudioAttach | null; review: string | null }>({ mounted: false, open: false, nonce: 0, attach: null, review: null });
   const [activities, setActivities] = useState<Activity[]>([]);
   const toastId = useRef(0);
 
@@ -61,9 +72,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => sub.subscription.unsubscribe();
   }, []);
 
-  useEffect(() => { loadSettings().then(setSettings); }, []);
+  useEffect(() => { loadSettings().then((c) => { setSettings(c); pushToStudio(c); }); }, []);
+  // Ajustes unificados con el Estudio de Vídeo (claves BYOK y puentes Blender/TTS).
+  useEffect(() => startStudioSync((c) => setSettings(c)), []);
 
-  const updateSettings = useCallback(async (st: EngineSettings) => { setSettings(st); await saveSettings(st); }, []);
+  const updateSettings = useCallback(async (st: EngineSettings) => { await saveSettings(st); const saved = getActiveAIConfig(); setSettings(saved); pushToStudio(saved); }, []);
 
   // Estado del motor según el modo elegido en Ajustes.
   useEffect(() => {
@@ -128,6 +141,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => { agent.onActivity = null; };
   }, [agent]);
 
+  const brandRef = useRef(brand); brandRef.current = brand;
+  const openStudio = useCallback(async (o: OpenStudioOpts = {}) => {
+    try {
+      if (o.reel) {
+        const { importReelToStudio } = await import("@/features/video-studio/bridge");
+        const r = importReelToStudio(o.reel, brandRef.current, { visualMode: "mixto" });
+        toast(`Reel montado: ${r.scenes} escenas · ~${r.seconds} s${r.removedWords.length ? ` · quité ${r.removedWords.length} palabra(s) prohibida(s)` : ""}`, "ok");
+      }
+      setStudio((st) => ({ mounted: true, open: true, nonce: st.nonce + 1, attach: o.attach ?? null, review: o.reviewVideoId ?? null }));
+    } catch (e: any) { toast(e?.message || "No se pudo abrir el Estudio de Vídeo", "err"); }
+  }, [toast]);
+  const closeStudio = useCallback(() => setStudio((st) => ({ ...st, open: false, review: null })), []);
+
   const bump = useCallback(() => setDataVersion((v) => v + 1), []);
 
   const saveContent: Ctx["saveContent"] = useCallback(async (p) => {
@@ -146,9 +172,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => { await supabase?.auth.signOut(); }, []);
 
   return (
-    <C.Provider value={{ session, authReady, store, agent, brand, setBrand, agentInfo, toast, copy, saveContent, dataVersion, bump, signOut, settings, updateSettings, openSettings: () => setSettingsOpen(true) }}>
+    <C.Provider value={{ session, authReady, store, agent, brand, setBrand, agentInfo, toast, copy, saveContent, dataVersion, bump, signOut, settings, updateSettings, openSettings: () => setSettingsOpen(true), openStudio }}>
       {children}
       <ActivityBar activities={activities} onCancel={() => agent.cancelAll()} />
+      {studio.mounted && <VideoStudio open={studio.open} onClose={closeStudio} attach={studio.attach} reviewVideoId={studio.review} openNonce={studio.nonce} />}
       <ErrorPanel />
       <EngineSettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <div className="pointer-events-none fixed inset-x-0 z-[60] flex flex-col items-center gap-2 px-4" style={{ bottom: "calc(9.5rem + var(--sab))" }} aria-live="polite">

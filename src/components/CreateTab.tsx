@@ -12,6 +12,7 @@ import RepliesSkill from "./skills/RepliesSkill";
 import ReelSkill from "./skills/ReelSkill";
 import StorySkill from "./skills/StorySkill";
 import { useBackHandler } from "@/lib/native";
+import { useApp } from "./AppContext";
 import { Card, Header } from "./ui";
 
 interface SkillDef { id: string; icon: string; title: string; desc: string; n: number; Comp: ComponentType<any> }
@@ -32,6 +33,7 @@ export const SKILLS: SkillDef[] = [
 
 export default function CreateTab({ initial, active = true }: { initial?: { skill: string; idea?: string } | null; active?: boolean }) {
   const [open, setOpen] = useState<{ skill: string; idea?: string } | null>(initial ?? null);
+  const { openStudio } = useApp();
   useBackHandler(active && !!open, () => setOpen(null));
   const def = open ? SKILLS.find((s) => s.id === open.skill) : null;
 
@@ -48,6 +50,10 @@ export default function CreateTab({ initial, active = true }: { initial?: { skil
   return (
     <div className="animate-fade-in">
       <Header title="Crear" subtitle="Elige una skill del agente" />
+      <Card onClick={() => openStudio()} className="mb-3 flex min-h-[88px] items-center gap-4 border-brand-500/50 bg-gradient-to-br from-brand-600/25 to-pink-450/10">
+        <span className="text-4xl">🎬</span>
+        <div><div className="text-[16px] font-bold leading-tight">Estudio de Vídeo / Reels</div><div className="mt-1 text-xs leading-snug text-zinc-300">Monta y renderiza el .mp4 con voz, música y 8 estilos visuales</div></div>
+      </Card>
       <div className="grid grid-cols-2 gap-3">
         {SKILLS.map((s) => (
           <Card key={s.id} onClick={() => setOpen({ skill: s.id })} className="flex min-h-[132px] flex-col justify-between">

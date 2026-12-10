@@ -5,8 +5,9 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        ink: { 950: "#0b0b12", 900: "#12121c", 800: "#1a1a28", 700: "#262638", 600: "#34344c" },
-        brand: { 400: "#c084fc", 500: "#a855f7", 600: "#9333ea" },
+        oled: "#000000",
+        ink: { 950: "#0b0b12", 900: "#12121c", 800: "#1a1a28", 700: "#262638", 600: "#34344c", 500: "#2b2b3a" },
+        brand: { DEFAULT: "#8b5cf6", soft: "#a78bfa", hot: "#ec4899", cyan: "#22d3ee", 400: "#c084fc", 500: "#a855f7", 600: "#9333ea" },
         pink: { 450: "#ff4d8d" },
       },
       backgroundImage: {

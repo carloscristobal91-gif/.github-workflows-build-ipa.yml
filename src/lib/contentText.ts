@@ -15,7 +15,7 @@ export function contentToText(c: Pick<ContentItem, "skill_type" | "raw_output" |
   if (c.humanized_output) return c.humanized_output;
   const r: any = c.raw_output ?? {};
   switch (c.skill_type) {
-    case "reel": return reelToText(r.reel ?? r) + (r.caption?.full ? `\n\n— CAPTION —\n${r.caption.full}` : "");
+    case "reel": return reelToText(r.reel ?? r) + ((r.seo_caption?.full ?? r.caption?.full) ? `\n\n— CAPTION —\n${r.seo_caption?.full ?? r.caption.full}` : "");
     case "carousel": return (r.slides ?? []).map((s: any) => `${s.n}. ${s.headline}\n${s.body}`).join("\n\n");
     case "story": return (r.screens ?? []).map((s: any) => `Pantalla ${s.n}: ${s.text}`).join("\n");
     case "caption": return r.full ?? `${r.hook ?? ""}\n\n${r.body ?? ""}\n\n${r.cta ?? ""}`;

@@ -16,7 +16,7 @@ const DEFAULT_CHECK = {
 };
 
 export default function HomeTab({ goBrand, goCreate }: { goBrand: () => void; goCreate: () => void }) {
-  const { agent, store, brand, toast, saveContent, agentInfo, dataVersion, bump, copy, openSettings } = useApp();
+  const { agent, store, brand, toast, saveContent, agentInfo, dataVersion, bump, copy, openSettings, openStudio } = useApp();
   const [idea, setIdea] = useState("");
   const [outliers, setOutliers] = useState<ViralOutlier[]>([]);
   const [outlierText, setOutlierText] = useState<string | null>(null);
@@ -186,7 +186,10 @@ export default function HomeTab({ goBrand, goCreate }: { goBrand: () => void; go
             <div className="flex items-center gap-3"><ScoreRing score={result.hook_score} label="Hook final" /><div className="min-w-0"><div className="text-xs font-bold uppercase text-emerald-300">Paquete listo {savedItem && "· guardado ✓"}</div><div className="font-bold leading-snug">{result.reel.hook?.text}</div></div></div>
             {result.hook_attempts.length > 1 && <p className="mt-2 text-xs text-zinc-400">Evolución del hook: {result.hook_attempts.map((a) => `${a.score}/10`).join(" → ")}</p>}
           </Card>
-          <Button variant="ghost" block onClick={() => setTele(true)}>🎥 Modo Teleprompter</Button>
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="ghost" onClick={() => setTele(true)}>🎙️ Modo Teleprompter</Button>
+            <Button variant="primary" onClick={() => openStudio({ reel: { ...result.reel, title: result.title, caption: result.caption?.full } })}>🎬 Montar Reel con IA</Button>
+          </div>
           <Teleprompter open={tele} onClose={() => setTele(false)} title={result.title} segments={(result.reel.script ?? []).map((x: any) => ({ t: x.t, voice: x.voice }))} />
           <Card><div className="mb-1 text-xs font-bold uppercase text-zinc-400">Guion humanizado</div><p className="whitespace-pre-wrap text-[15px] leading-relaxed">{result.humanized}</p><Button className="mt-2" size="sm" variant="soft" onClick={() => copy(result.humanized)}>📋 Copiar guion</Button></Card>
           <Card><div className="mb-1 text-xs font-bold uppercase text-zinc-400">Caption SEO</div><p className="whitespace-pre-wrap text-[15px] leading-relaxed">{result.caption.full}</p><Button className="mt-2" size="sm" variant="soft" onClick={() => copy(result.caption.full ?? "")}>📋 Copiar caption</Button></Card>

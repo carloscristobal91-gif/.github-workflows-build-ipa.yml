@@ -5,6 +5,7 @@ import { reelToText } from "@/lib/reel";
 import { Badge, Button, Card, Field, Input, ScoreRing, Textarea } from "../ui";
 import { ResultActions, Section, SkillShell, useRun } from "./shared";
 import Teleprompter from "../Teleprompter";
+import { useApp } from "../AppContext";
 
 export default function ReelSkill({ initialIdea = "" }: { initialIdea?: string }) {
   const [idea, setIdea] = useState(initialIdea);
@@ -13,6 +14,7 @@ export default function ReelSkill({ initialIdea = "" }: { initialIdea?: string }
   const rewrite = useRun<any>("hook_rewrite");
   const [tried, setTried] = useState<number[]>([]);
   const [tele, setTele] = useState(false);
+  const { openStudio } = useApp();
   const formula = data?.hook?.formula_id ? getFormula(Number(data.hook.formula_id)) : null;
 
   const improve = async () => {
@@ -71,7 +73,10 @@ export default function ReelSkill({ initialIdea = "" }: { initialIdea?: string }
             </Card>
           </Section>
 
-          <Button className="mt-4" variant="ghost" block onClick={() => setTele(true)}>🎥 Modo Teleprompter</Button>
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <Button variant="ghost" onClick={() => setTele(true)}>🎙️ Modo Teleprompter</Button>
+            <Button variant="primary" onClick={() => openStudio({ reel: data })}>🎬 Montar Reel con IA</Button>
+          </div>
           <Teleprompter open={tele} onClose={() => setTele(false)} segments={(data.script ?? []).map((s: any) => ({ t: s.t, voice: s.voice }))} title={data.title} />
 
           <ResultActions text={reelToText(data)} save={{ skill_type: "reel", title: data.title || idea.slice(0, 60), raw: data, hook_score: Number(data.hook_score) || null }} />

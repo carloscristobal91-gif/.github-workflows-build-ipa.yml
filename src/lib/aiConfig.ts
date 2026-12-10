@@ -18,6 +18,13 @@ export interface EngineSettings {
   model: string;
   /** Modelos Gemini reales de tu clave (rellenado al probar la conexión). */
   geminiModels: GeminiModelInfo[];
+  /** Claves BYOK por proveedor (la activa es `keys[provider]`, también expuesta en `apiKey`). */
+  keys: Record<Provider, string>;
+  /** Puente Blender 3D y puente TTS del Estudio de Vídeo. */
+  blenderUrl: string;
+  blenderEngine: "EEVEE" | "CYCLES";
+  ttsBridgeUrl: string;
+  ttsBridgeToken: string;
   /** Versión del formato (migraciones). */
   v?: number;
 }
@@ -37,6 +44,11 @@ export function defaultSettings(): EngineSettings {
     apiKey: "",
     model: "",
     geminiModels: [],
+    keys: { gemini: "", openai: "", anthropic: "" },
+    blenderUrl: "",
+    blenderEngine: "EEVEE",
+    ttsBridgeUrl: "",
+    ttsBridgeToken: "",
   };
 }
 
@@ -46,7 +58,14 @@ function normalize(saved: any): EngineSettings {
   if (!Array.isArray(m.geminiModels)) m.geminiModels = [];
   // v8: el modelo principal por defecto vuelve a ser gemini-3.8-flash (flash-lite pasa a ser solo respaldo).
   if ((m.v ?? 0) < 8) { if (m.provider === "gemini" && m.model.replace(/^models\//, "") === "gemini-3.5-flash-lite") m.model = ""; m.v = 8; }
-  m.apiKey = String(m.apiKey ?? "").trim();
+  const clean = (x: unknown) => String(x ?? "").replace(/[\s\u200B-\u200D\u2060\uFEFF"'`]/g, "");
+  m.keys = { gemini: clean(m.keys?.gemini), openai: clean(m.keys?.openai), anthropic: clean(m.keys?.anthropic) };
+  if (!m.keys[m.provider] && m.apiKey) m.keys[m.provider] = clean(m.apiKey); // migración: clave única antigua
+  m.apiKey = m.keys[m.provider];
+  m.blenderUrl = String(m.blenderUrl ?? "").trim().replace(/\/+$/, "");
+  m.blenderEngine = m.blenderEngine === "CYCLES" ? "CYCLES" : "EEVEE";
+  m.ttsBridgeUrl = String(m.ttsBridgeUrl ?? "").trim().replace(/\/+$/, "");
+  m.ttsBridgeToken = clean(m.ttsBridgeToken);
   m.model = String(m.model ?? "").trim().replace(/^models\//, "");
   if (m.provider === "gemini" && /^gemini-(1|2)(\.|-)/.test(m.model) && !m.geminiModels.some((g) => g.id === m.model)) m.model = ""; // descatalogados
   registerGeminiModels(m.geminiModels);

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { contentToText, TYPE_META } from "@/lib/contentText";
+import { reelToText } from "@/lib/reel";
 import type { ContentItem, ContentStatus, EngagementChecklist, WeeklyPlan } from "@/lib/types";
 import { addDays, cn, DAY_NAMES, dayLabel, mondayOf, timeAgo } from "@/lib/utils";
 import { haptic } from "@/lib/native";
@@ -17,6 +18,8 @@ export const DEFAULT_CHECKLIST: EngagementChecklist = {
   pre: [{ t: "15 min antes: comenta en 5 cuentas de tu nicho", done: false }, { t: "Responde stories y DMs pendientes", done: false }],
   post: [{ t: "15 min después: responde todos los comentarios", done: false }, { t: "Comparte el post en tus stories", done: false }],
 };
+/** Copy & SEO guardado junto al contenido (caption SEO del pipeline o generado al adjuntar). */
+export const captionOf = (raw: any): string | undefined => raw?.seo_caption?.full ?? (typeof raw?.seo_caption === "string" ? raw.seo_caption : undefined) ?? raw?.caption?.full ?? (typeof raw?.caption === "string" ? raw.caption : undefined);
 const hasList = (c: any): c is EngagementChecklist => !!c && Array.isArray(c.pre);
 
 export default function PlanLibraryTab() {
@@ -35,7 +38,8 @@ export default function PlanLibraryTab() {
 
 /* ─────────────────────────  Planificador  ───────────────────────── */
 function Planner() {
-  const { store, agent, toast, dataVersion, bump } = useApp();
+  const { store, agent, toast, dataVersion, bump, openStudio } = useApp();
+  const [studioBusy, setStudioBusy] = useState<number | null>(null);
   const [week, setWeek] = useState(mondayOf());
   const [plans, setPlans] = useState<WeeklyPlan[]>([]);
   const [lib, setLib] = useState<ContentItem[]>([]);
@@ -77,6 +81,38 @@ function Planner() {
       if (draft.content_id) await store.update("content_library", draft.content_id, { status: "scheduled" });
       toast("Día guardado"); setEdit(null); bump();
     } catch (e: any) { toast(e.message, "err"); }
+  };
+  /** Abre el slot en 🎬 Estudio de Vídeo / Reels: monta el guion del contenido (o lo genera) y permite adjuntar el .mp4 + Copy & SEO a este día. */
+  const openInStudio = async (d: number, src: { format: string; topic: string; best_time: string; content_id: string | null; checklist: EngagementChecklist }) => {
+    setStudioBusy(d);
+    try {
+      let content = src.content_id ? lib.find((c) => c.id === src.content_id) ?? null : null;
+      if (!content || content.skill_type !== "reel") {
+        if (!src.topic.trim()) throw new Error("Escribe un tema para el reel de este día");
+        const reel = await agent.run<any>("reel", { idea: src.topic });
+        content = await store.insert<ContentItem>("content_library", { skill_type: "reel", title: reel.title || src.topic.slice(0, 60), raw_output: reel, humanized_output: null, hook_score: Number(reel.hook_score) || null, status: "draft" });
+      }
+      const row = { format: "Reel", topic: src.topic || content.title, best_time: src.best_time, content_id: content.id, engagement_checklist: src.checklist };
+      const p = byDay[d];
+      if (p) await store.update("weekly_plans", p.id, row); else await store.insert("weekly_plans", { week_start_date: week, day_of_week: d, ...row });
+      const cid = content.id;
+      const raw: any = content.raw_output ?? {};
+      const reel = raw.reel ?? raw;
+      await openStudio({
+        reel,
+        attach: {
+          label: `${DAY_NAMES[d]} ${addDays(week, d).slice(8)}`,
+          caption: captionOf(raw),
+          onAttach: async (v) => {
+            let seo = raw.seo_caption;
+            if (!captionOf(raw)) seo = await agent.run<any>("caption", { topic: src.topic || content!.title, script: reelToText(reel) }); // Copy & SEO del día
+            await store.update("content_library", cid, { raw_output: { ...raw, video: { id: v.videoId, name: v.name, seconds: v.seconds ?? null, attached_at: new Date().toISOString() }, ...(seo ? { seo_caption: seo } : {}) }, status: "scheduled" });
+            bump();
+          },
+        },
+      });
+      setEdit(null); bump();
+    } catch (e: any) { toast(e.message, "err"); } finally { setStudioBusy(null); }
   };
   const clearDay = async () => {
     const p = edit !== null ? byDay[edit] : null;
@@ -137,6 +173,17 @@ function Planner() {
                 </div>
                 {total > 0 && <span className="text-xs text-zinc-400">{done}/{total}</span>}
               </button>
+              {p && (p.format === "Reel" || linked?.skill_type === "reel") && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-ink-700 pt-2">
+                  {linked?.raw_output?.video ? (
+                    <>
+                      <Badge tone="green">🎞️ Vídeo adjunto</Badge>
+                      <Button size="sm" variant="soft" onClick={() => openStudio({ reviewVideoId: linked.raw_output.video.id })}>▶ Ver / Guardar</Button>
+                    </>
+                  ) : null}
+                  <Button size="sm" variant="primary" loading={studioBusy === d} onClick={() => openInStudio(d, { format: p.format ?? "Reel", topic: p.topic ?? "", best_time: p.best_time ?? "19:00", content_id: p.content_id, checklist: hasList(p.engagement_checklist) ? (p.engagement_checklist as EngagementChecklist) : DEFAULT_CHECKLIST })}>🎬 {linked?.raw_output?.video ? "Rehacer en Estudio" : "Abrir en Estudio de Vídeo"}</Button>
+                </div>
+              )}
               {p && cl && (
                 <div className="mt-2 grid gap-1 border-t border-ink-700 pt-2">
                   {(["pre", "post"] as const).flatMap((g) => cl[g].map((it, i) => (
@@ -164,6 +211,7 @@ function Planner() {
               {lib.map((c) => <option key={c.id} value={c.id}>{TYPE_META[c.skill_type]?.icon} {c.title.slice(0, 40)}</option>)}
             </select>
           </div>
+          {draft.format === "Reel" && edit !== null && <Button variant="soft" block loading={studioBusy === edit} onClick={() => openInStudio(edit, draft)}>🎬 Abrir en Estudio de Vídeo / Reels</Button>}
           <div className="grid grid-cols-2 gap-2"><Button variant="primary" onClick={saveDay}>Guardar</Button><Button variant="ghost" onClick={clearDay}>Vaciar día</Button></div>
         </div>
       </Sheet>
@@ -173,7 +221,7 @@ function Planner() {
 
 /* ─────────────────────────  Biblioteca  ───────────────────────── */
 function Library() {
-  const { store, agent, toast, copy, dataVersion, bump } = useApp();
+  const { store, agent, toast, copy, dataVersion, bump, openStudio } = useApp();
   const [items, setItems] = useState<ContentItem[]>([]);
   const [filter, setFilter] = useState<string>("all");
   const [open, setOpen] = useState<string | null>(null);
@@ -245,6 +293,7 @@ function Library() {
                       <Button size="sm" loading={busy === c.id} onClick={() => humanize(c)}>✨ Humanizar</Button>
                       <Button size="sm" variant="primary" onClick={() => setAssign(c)}>📅 Programar</Button>
                       {c.skill_type === "reel" && <Button size="sm" onClick={() => setTele(c)}>🎥 Teleprompter</Button>}
+                      {c.skill_type === "reel" && <Button size="sm" variant="soft" onClick={() => openStudio({ reel: c.raw_output?.reel ?? c.raw_output })}>🎬 Montar</Button>}
                       <Button size="sm" variant="danger" onClick={() => remove(c)}>🗑 Eliminar</Button>
                     </div>
                   </div>

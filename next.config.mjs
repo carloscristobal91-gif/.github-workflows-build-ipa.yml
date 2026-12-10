@@ -14,6 +14,10 @@ const nextConfig = {
   // Alias explícito de "@/": no depende de cómo se llame la carpeta del proyecto.
   webpack(config) {
     config.resolve.alias["@"] = path.join(root, "src");
+    // blender-bridge/render_job.py se incrusta como texto (equivalente al «?raw» de Vite).
+    config.module.rules.push({ test: /\.py$/, type: "asset/source" });
+    // ffmpeg.wasm y three se resuelven en el cliente.
+    config.resolve.fallback = { ...(config.resolve.fallback ?? {}), fs: false, path: false };
     return config;
   },
   // `headers()` no existe en export estático; sw.js sin caché solo aplica al build con servidor.

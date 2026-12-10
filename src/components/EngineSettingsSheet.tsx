@@ -27,16 +27,16 @@ export default function EngineSettingsSheet({ open, onClose }: { open: boolean; 
   const [customSel, setCustomSel] = useState(false);
   const isCustom = f.provider === "gemini" && (customSel || (!!f.model && f.geminiModels.length > 0 && !f.geminiModels.some((m) => m.id === f.model)));
 
-  const save = async () => { await updateSettings({ ...f, apiKey: f.apiKey.trim(), serverUrl: f.serverUrl.trim() }); toast("Motor IA guardado"); onClose(); };
+  const save = async () => { await updateSettings({ ...f, serverUrl: f.serverUrl.trim() }); toast("Motor IA guardado"); onClose(); };
 
   const test = async () => {
     setTesting(true); setResult(null);
     try {
       if (f.mode === "byok") {
-        const key = f.apiKey.trim();
+        const key = f.keys[f.provider].trim();
         if (!key) throw new Error("Introduce tu API key");
         // Se guarda el formulario y se prueba con EXACTAMENTE la misma config y callLLM que usan las 13 herramientas.
-        let st = saveActiveAIConfig({ ...f, apiKey: key, serverUrl: f.serverUrl.trim() });
+        let st = saveActiveAIConfig({ ...f, serverUrl: f.serverUrl.trim() });
         let note = "";
         if (st.provider === "gemini") {
           const list = await listGeminiModels(key);
@@ -83,13 +83,16 @@ export default function EngineSettingsSheet({ open, onClose }: { open: boolean; 
 
         {f.mode === "byok" && (
           <>
-            <div className="flex flex-wrap gap-2">{PROVIDERS.map((p) => <Chip key={p.id} active={f.provider === p.id} onClick={() => setF({ ...f, provider: p.id })}>{p.label}</Chip>)}</div>
-            <Field label="API key" hint="se guarda solo en este dispositivo">
-              <div className="flex gap-2">
-                <Input type={show ? "text" : "password"} autoComplete="off" autoCapitalize="none" spellCheck={false} value={f.apiKey} onChange={(e) => setF({ ...f, apiKey: e.target.value })} placeholder={f.provider === "gemini" ? "AIza…" : f.provider === "openai" ? "sk-…" : "sk-ant-…"} />
-                <Button variant="soft" onClick={() => setShow(!show)} aria-label="Mostrar u ocultar clave">{show ? "🙈" : "👁"}</Button>
-              </div>
-            </Field>
+            <div className="flex flex-wrap gap-2">{PROVIDERS.map((p) => <Chip key={p.id} active={f.provider === p.id} onClick={() => setF({ ...f, provider: p.id, apiKey: f.keys[p.id], model: "" })}>{p.label}</Chip>)}</div>
+            <p className="text-xs text-zinc-400">Proveedor activo para las 13 herramientas: <b>{PROVIDERS.find((p) => p.id === f.provider)?.label}</b>. Las claves se guardan solo en este dispositivo y las usa también el 🎬 Estudio de Vídeo.</p>
+            {PROVIDERS.map((p) => (
+              <Field key={p.id} label={`${p.id === "gemini" ? "Google Gemini" : p.id === "openai" ? "OpenAI" : "Anthropic"} · API key`} hint={f.provider === p.id ? "activa" : undefined}>
+                <div className="flex gap-2">
+                  <Input type={show ? "text" : "password"} autoComplete="off" autoCapitalize="none" spellCheck={false} value={f.keys[p.id]} onChange={(e) => setF({ ...f, keys: { ...f.keys, [p.id]: e.target.value }, apiKey: p.id === f.provider ? e.target.value : f.apiKey })} placeholder={p.id === "gemini" ? "AIza…" : p.id === "openai" ? "sk-…" : "sk-ant-…"} />
+                  {p.id === "gemini" && <Button variant="soft" onClick={() => setShow(!show)} aria-label="Mostrar u ocultar claves">{show ? "🙈" : "👁"}</Button>}
+                </div>
+              </Field>
+            ))}
             {f.provider === "gemini" ? (
               <>
                 <Field label="Modelo" hint={f.geminiModels.length ? `${f.geminiModels.length} detectados en tu clave` : "pulsa «Probar conexión» para detectarlos"}>
@@ -107,6 +110,14 @@ export default function EngineSettingsSheet({ open, onClose }: { open: boolean; 
             <p className="rounded-xl bg-ink-800 p-3 text-xs text-zinc-400">⚠️ Tu clave se envía directamente al proveedor desde el móvil. Úsala solo en dispositivos de confianza y con un límite de gasto. Voz: Gemini u OpenAI (Anthropic no admite audio).</p>
           </>
         )}
+
+        <div className="space-y-3 rounded-2xl border border-ink-600 bg-ink-800/60 p-3">
+          <div className="text-sm font-bold">🎬 Estudio de Vídeo · puentes</div>
+          <Field label="Puente Blender 3D (URL)" hint="opcional · render 3D remoto"><Input type="url" inputMode="url" autoCapitalize="none" spellCheck={false} value={f.blenderUrl} onChange={(e) => setF({ ...f, blenderUrl: e.target.value })} placeholder="https://mi-blender.example.com" /></Field>
+          <div className="flex gap-2">{(["EEVEE", "CYCLES"] as const).map((eng) => <Chip key={eng} active={f.blenderEngine === eng} onClick={() => setF({ ...f, blenderEngine: eng })}>{eng === "EEVEE" ? "EEVEE (rápido)" : "CYCLES (calidad)"}</Chip>)}</div>
+          <Field label="Puente TTS (URL)" hint="Kokoro · Qwen3-TTS · Chatterbox · TTSOpen; vacío = usa el de Blender"><Input type="url" inputMode="url" autoCapitalize="none" spellCheck={false} value={f.ttsBridgeUrl} onChange={(e) => setF({ ...f, ttsBridgeUrl: e.target.value })} placeholder="https://mi-tts.example.com" /></Field>
+          <Field label="Token del puente"><Input type={show ? "text" : "password"} autoComplete="off" autoCapitalize="none" spellCheck={false} value={f.ttsBridgeToken} onChange={(e) => setF({ ...f, ttsBridgeToken: e.target.value })} placeholder="opcional" /></Field>
+        </div>
 
         {f.mode === "server" && (
           <Field label="URL del servidor" hint={`vacío = ${process.env.NEXT_PUBLIC_API_BASE_URL || "mismo origen"}`}>
