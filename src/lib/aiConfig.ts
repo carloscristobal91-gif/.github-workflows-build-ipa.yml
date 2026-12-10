@@ -18,6 +18,8 @@ export interface EngineSettings {
   model: string;
   /** Modelos Gemini reales de tu clave (rellenado al probar la conexión). */
   geminiModels: GeminiModelInfo[];
+  /** Versión del formato (migraciones). */
+  v?: number;
 }
 
 export const AI_CONFIG_KEY = "ig_agent_ai_config";
@@ -42,6 +44,8 @@ function normalize(saved: any): EngineSettings {
   const m: EngineSettings = { ...defaultSettings(), ...(saved ?? {}) };
   if ((m.mode as string) === "direct") m.mode = "byok"; // migración del nombre antiguo
   if (!Array.isArray(m.geminiModels)) m.geminiModels = [];
+  // v8: el modelo principal por defecto vuelve a ser gemini-3.8-flash (flash-lite pasa a ser solo respaldo).
+  if ((m.v ?? 0) < 8) { if (m.provider === "gemini" && m.model.replace(/^models\//, "") === "gemini-3.5-flash-lite") m.model = ""; m.v = 8; }
   m.apiKey = String(m.apiKey ?? "").trim();
   m.model = String(m.model ?? "").trim().replace(/^models\//, "");
   if (m.provider === "gemini" && /^gemini-(1|2)(\.|-)/.test(m.model) && !m.geminiModels.some((g) => g.id === m.model)) m.model = ""; // descatalogados

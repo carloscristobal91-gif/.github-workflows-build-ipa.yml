@@ -24,8 +24,10 @@ export const DEFAULT_MODELS: Record<Provider, string> = {
   anthropic: "claude-sonnet-5-5",
 };
 
-/** Respaldo automático (una sola vez) cuando el modelo principal responde 503. */
 export const GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite";
+/** Cadena de rotación ante 503/429. El modelo elegido por el usuario va siempre primero. */
+export const GEMINI_CASCADE = ["gemini-3.8-flash", "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.5-flash-lite"];
+export const geminiChain = (chosen: string) => [chosen, ...GEMINI_CASCADE.filter((m) => m !== chosen)];
 
 /** Límite estricto por petición (Promise.race). */
 export const REQUEST_TIMEOUT_MS = 15_000;
@@ -104,7 +106,7 @@ function apiErrorMessage(text: string): string {
 const prettyBody = (text: string) => { try { return JSON.stringify(JSON.parse(text), null, 2).slice(0, 4000); } catch { return text.slice(0, 4000) || "(sin cuerpo)"; } };
 
 /** Petición HTTP: `data` es un objeto JS plano (se serializa en el transporte). */
-interface HttpInit { method?: string; headers?: Record<string, string>; data?: unknown; body?: BodyInit | null }
+interface HttpInit { /** Estados que NO muestran la tarjeta roja (la rotación de modelos los gestiona). */ soft?: number[]; method?: string; headers?: Record<string, string>; data?: unknown; body?: BodyInit | null }
 
 /** Transporte: CapacitorHttp nativo en Android (sin CORS ni bloqueos del WebView); fetch en web. */
 async function transport(url: string, init: HttpInit, timeoutMs: number, signal: AbortSignal): Promise<{ status: number; text: string }> {
@@ -157,7 +159,7 @@ async function http(url: string, init: HttpInit, timeoutMs: number, external?: A
   diag.line(`${diag.get().line.split(" | Red:")[0]} | Red: ${where} | ${host} respondió HTTP ${out.status}`);
   if (out.status !== 200) {
     const msg = `HTTP ${out.status} · ${apiErrorMessage(out.text)}`;
-    diag.error({ title: msg, detail: `HTTP ${out.status} (${host})\n${prettyBody(out.text)}` });
+    if (!init.soft?.includes(out.status)) diag.error({ title: msg, detail: `HTTP ${out.status} (${host})\n${prettyBody(out.text)}` });
     throw new ProviderError(msg, out.status, out.text);
   }
   try { return JSON.parse(out.text); } catch {
@@ -187,12 +189,12 @@ export async function callLLM(cfg: AIConfig, { system, user, temperature = 0.8, 
     levels.push(() => ({ contents: [{ role: "user", parts: [{ text: system.trim() ? `${system}\n\n${userText}` : userText }, ...imgParts] }] }));
     const label = ["completo", wantsJson ? "sin responseMimeType" : "", "mínimo universal"].filter(Boolean);
 
-    const post = async (model: string) => {
+    const post = async (model: string, soft: number[]) => {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
       let lvl = Math.min(GEMINI_LEVEL.get(`${model}|${wantsJson}`) ?? 0, levels.length - 1);
       for (;;) {
         try {
-          const data = await http(url, { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, data: levels[lvl]() }, REQUEST_TIMEOUT_MS, cfg.signal);
+          const data = await http(url, { method: "POST", soft, headers: { "Content-Type": "application/json", "x-goog-api-key": key }, data: levels[lvl]() }, REQUEST_TIMEOUT_MS, cfg.signal);
           const parts = data?.candidates?.[0]?.content?.parts;
           if (!parts) throw new ProviderError("Gemini no devolvió contenido", 502, JSON.stringify(data));
           GEMINI_LEVEL.set(`${model}|${wantsJson}`, lvl); // recuerda el nivel que este modelo acepta
@@ -210,24 +212,42 @@ export async function callLLM(cfg: AIConfig, { system, user, temperature = 0.8, 
         }
       }
     };
-    const attempt = async (model: string) => {
-      diag.line(`Modo: Clave propia | Modelo: ${model}`);
-      return post(model);
+    const attempt = async (model: string, i: number, note = "") => {
+      diag.line(`Modo: Clave propia | Modelo: ${model}${note ? ` | ${note}` : ""}`);
+      // 503/429 nunca muestran la tarjeta roja; un 404 tampoco en los modelos de respaldo (pueden no existir en tu clave).
+      return post(model, i > 0 ? [503, 429, 404] : [503, 429]);
     };
     diag.error(null);
-    try {
-      const out = await attempt(cfg.model);
-      diag.error(null);
-      return out;
-    } catch (e) {
-      // Solo 503 (sobrecarga): UN intento con el modelo de respaldo. Cualquier otro fallo se muestra tal cual.
-      if (!(e instanceof ProviderError && e.status === 503) || cfg.model === GEMINI_FALLBACK_MODEL) throw e;
-      cfg.onPhase?.(`503 en ${cfg.model} · probando ${GEMINI_FALLBACK_MODEL}…`);
-      const out = await attempt(GEMINI_FALLBACK_MODEL);
-      diag.error(null);
-      cfg.onNotice?.({ model: GEMINI_FALLBACK_MODEL, primary: cfg.model });
-      return out;
+    const chain = geminiChain(cfg.model);
+    const log: string[] = [];
+    let last: ProviderError | null = null;
+    let note = "";
+    for (let i = 0; i < chain.length; i++) {
+      const model = chain[i];
+      try {
+        const out = await attempt(model, i, note);
+        diag.error(null);
+        if (i > 0) cfg.onNotice?.({ model, primary: cfg.model });
+        return out;
+      } catch (e) {
+        if (!(e instanceof ProviderError)) throw e;
+        // Rotación inmediata (sin espera) solo ante 503/429; un 404 en un modelo de respaldo (puede no existir en tu clave) también se salta.
+        const rotate = e.status === 503 || e.status === 429 || (e.status === 404 && i > 0);
+        if (!rotate) { if (i > 0) log.push(`${model}: ${e.message}`); throw e; }
+        last = e;
+        log.push(`${model}: ${e.message}`);
+        const next = chain[i + 1];
+        if (next) {
+          const why = e.status === 404 ? "no disponible (404)" : `ocupado (${e.status})`;
+          note = `Modelo ${why}, probando con ${next}…`;
+          cfg.onPhase?.(note);
+        }
+      }
     }
+    // Fallaron todos los modelos de la cadena: ahora sí, tarjeta roja con el detalle.
+    const title = `Todos los modelos de Gemini fallaron (${chain.length}): ${last?.message ?? ""}`;
+    diag.error({ title, detail: log.join("\n") + (last?.body ? `\n\nÚltima respuesta:\n${prettyBody(last.body)}` : "") });
+    throw new ProviderError(title, last?.status ?? 503, last?.body);
   }
   if (cfg.provider === "openai") {
     diag.error(null); diag.line(`Modo: Clave propia | Modelo: ${cfg.model}`);
