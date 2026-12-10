@@ -28,6 +28,9 @@ import { EngineOptions } from '../components/TtsEnginesPanel';
 import { TONE_LIST, TONE_SHORT, toneProfile, type VoiceTone } from '../lib/tones';
 import { normExplainerFields, explainerFor, withExplainer } from '../lib/explainer';
 import { drawExplainerScene, drawKaraoke, explainerWipe, ensureExplainerFonts, WIPE_SECONDS, MASCOT_POSES, PROP_TYPES, WORLD_THEMES } from '../renderers/explainerMotionRenderer';
+import { nanoBananaImage, imagePrompt, promptSig } from '../lib/nanoBanana';
+import { geminiPromptPack } from '../lib/geminiFlow';
+import { copyText } from '../lib/production';
 import { heavyBusy } from '../lib/busy';
 import { checkVoiceStudio } from '../lib/voicestudio';
 import { ENGINE_LABEL, ENGINE_PILL, bridgeSynth, checkBridge, engineProblem, isBridgeEngine, BRIDGE_ENGINES, type BridgeEngine } from '../lib/ttsEngines';
@@ -260,7 +263,7 @@ export default function Montage({ active }: { active: boolean }) {
           const arts = Object.keys(ART_LABEL).join('|'), poses = POSES.join('|'), styles = STYLES.join('|'), props = PROPS.filter((x) => x !== 'none').join('|');
           const r = await llmJSON(orchestratorPrompt(getProject().concept.focus ?? 'auto', { arts, poses, styles, props, cont: cont ? { part, summary: c0.summary || c0.analyzed, state: c0.storyState || 'continúa la historia', roster: rosterText(c0.roster), chosen } : undefined, scope: c0.scope === 'chapters' ? 'chapters' : 'full', options: c0.interactive && !cont ? c0.options : undefined, interactive: !!c0.interactive, visual: modeNow() }), `PETICIÓN DEL USUARIO: ${text}` + (userContext() ? '\n' + userContext() : ''), { temperature: 0.9 });
           const arr = (r.scenes ?? r.escenas ?? r); if (!Array.isArray(arr) || !arr.length) throw new Error('La IA no devolvió escenas');
-          sc = arr.slice(0, 8).map((x: any, i: number) => ({ id: Math.random().toString(36).slice(2), text: String(x.narration ?? x.narracion ?? ''), title: String(x.title ?? x.titulo ?? ''), sub: String(x.sub ?? ''), cat: (i === 0 ? 'intro' : 'text') as CatId, art: ART_LABEL[x.art as keyof typeof ART_LABEL] ? String(x.art) : undefined, pose: isPose(x.characterPose) ? x.characterPose : undefined, prop: isProp(x.sceneProp) ? x.sceneProp : undefined, cstyle: isStyle(x.characterStyle) ? x.characterStyle : undefined, kw: x.keywords ? String(x.keywords) : undefined, emotion: typeof x.emotion === 'string' ? x.emotion : undefined, dialogue: normDialogue(x.dialogue ?? { a: x.lineA, b: x.lineB }), visualStyle: isVisualStyle(x.visualStyle) ? x.visualStyle : undefined, ...normExplainerFields(x), graphicData: normGraphic(x.graphicData), cameraShot: isShot(x.cameraShot) ? x.cameraShot : undefined, keyProp: isKeyProp(x.keyProp) ? x.keyProp : undefined }));
+          sc = arr.slice(0, 8).map((x: any, i: number) => ({ id: Math.random().toString(36).slice(2), text: String(x.narration ?? x.narracion ?? ''), title: String(x.title ?? x.titulo ?? ''), sub: String(x.sub ?? ''), cat: (i === 0 ? 'intro' : 'text') as CatId, art: ART_LABEL[x.art as keyof typeof ART_LABEL] ? String(x.art) : undefined, pose: isPose(x.characterPose) ? x.characterPose : undefined, prop: isProp(x.sceneProp) ? x.sceneProp : undefined, cstyle: isStyle(x.characterStyle) ? x.characterStyle : undefined, kw: x.keywords ? String(x.keywords) : undefined, emotion: typeof x.emotion === 'string' ? x.emotion : undefined, dialogue: normDialogue(x.dialogue ?? { a: x.lineA, b: x.lineB }), visualStyle: isVisualStyle(x.visualStyle) ? x.visualStyle : undefined, ...normExplainerFields(x), visual: typeof x.imagePrompt === 'string' && x.imagePrompt.trim() ? x.imagePrompt.trim().slice(0, 600) : undefined, graphicData: normGraphic(x.graphicData), cameraShot: isShot(x.cameraShot) ? x.cameraShot : undefined, keyProp: isKeyProp(x.keyProp) ? x.keyProp : undefined }));
           cat = String(r.category ?? ''); tone = String(r.tone ?? ''); if (!cont && isMood(r.mood)) mood = r.mood; summary = String(r.summary ?? ''); plot = String(r.plotState ?? ''); aiOpts = Array.isArray(r.options) ? r.options.map((x: any) => String(x).slice(0, 60)).filter(Boolean).slice(0, 3) : [];
           if (Array.isArray(r.characters) && r.characters.length) roster = r.characters.slice(0, 3).map((c: any, k: number) => normChar(c, k)); else if (!roster.length) roster = defaultCharacters(text, mood);
           sc.forEach((x, i) => { const ai: any = arr[i]; x.vocalDirection = String(ai?.vocalDirection ?? '') || defaultVocal(mood, i); x.characters = roster; x.cartela = typeof ai?.cartela === 'string' ? ai.cartela.trim().slice(0, 90) : undefined; x.backdropType = isBackdrop(ai?.backdropType) ? ai.backdropType : inferBackdrop(`${x.text} ${x.title}`, mood, i); x.speechBubble = ai && 'speechBubble' in ai ? (typeof ai.speechBubble === 'string' && ai.speechBubble.trim() && ai.speechBubble !== 'null' ? ai.speechBubble.trim().slice(0, 32) : null) : bubbleFor(x.text, x.pose, i, mood === 'telenovela_drama'); });
@@ -284,19 +287,19 @@ export default function Montage({ active }: { active: boolean }) {
   };
 
   // ---------- Fase 2: clips (IA Cloud → Pexels → Pixabay → local)
-  const mediaPhase = async () => {
+  const stockPhase = async () => {
     { const mo = getProject().concept.mood; setStockDark(mo === 'horror_suspense' || mo === 'mystery_lore' || /noche|oscur|niebla|terror|sombr|tormenta|miedo|nocturn/i.test(S.current.scenes.map((x) => x.text).join(' '))); }
     const sc = S.current.scenes; const chain = engineChain(); const stockN = sc.filter((_, k) => sty(k) === 'stock_realistic').length; const eng = !stockN ? 'local' as const : chain[Math.min(alt.current.media, chain.length - 1)]; const ratio = ratioOf(S.current.aspect); const cur = getSettings();
     setPh('media', { state: 'run', err: undefined, engine: ENG_LABEL[eng], detail: 'preparando…' }); logAdd('info', 'montage', `Obtención de clips con motor: ${ENG_LABEL[eng]}`, ENG_LABEL[eng]);
     if (eng === 'local') {
       if (cur.mode !== 'cloud') logAdd('warn', 'montage', 'Modo Local activo: sin llamadas de red. Activa «Modo API Cloud» en Ajustes para usar clips reales (Pexels/IA).');
       else if (!cur.pexelsKey && !cur.pixabayKey && !hasAIVideo()) logAdd('warn', 'montage', 'No hay clave de vídeo (IA, Pexels o Pixabay): se usan gráficos Canvas básicos. Consigue una clave gratuita de Pexels en pexels.com/api y pégala en Ajustes.');
-      sc.forEach((s) => { delete pipe.current.blobs[s.id]; }); setPh('media', { state: 'ok', engine: ENG_LABEL.local, detail: 'gráficos generados en el dispositivo' }); return;
+      sc.forEach((s, k) => { if (sty(k) !== 'nano_banana') delete pipe.current.blobs[s.id]; }); setPh('media', { state: 'ok', engine: ENG_LABEL.local, detail: 'gráficos generados en el dispositivo' }); return;
     }
     let done = 0; const used = new Set<string>(Object.values(pipe.current.blobs).map((b) => b.engine));
     if (eng === 'ai') logAdd('warn', 'montage', `Generando ${sc.length} clips con IA (${cur.aiProvider === 'replicate' ? 'Replicate' : 'Fal.ai'}); consume créditos y puede tardar varios minutos.`, 'IA Cloud');
-    sc.forEach((s, k) => { if (sty(k) !== 'stock_realistic') delete pipe.current.blobs[s.id]; });
-    await pool(sc.map((s, k) => ({ s, k })).filter((x) => sty(x.k) === 'stock_realistic').map((x) => x.s), eng === 'ai' ? 3 : 2, async (s) => {
+    sc.forEach((s, k) => { if (sty(k) !== 'stock_realistic' && sty(k) !== 'nano_banana') delete pipe.current.blobs[s.id]; });
+    await pool(sc.map((s, k) => ({ s, k })).filter((x) => sty(x.k) === 'stock_realistic' && !userClips.current.has(x.s.id)).map((x) => x.s), eng === 'ai' ? 3 : 2, async (s) => {
       const i = sc.indexOf(s); const have = pipe.current.blobs[s.id]; if (have && have.via === eng) { done++; return; }
       const q = s.kw || localKeywords(s.title, s.text); const prompt = s.visual || `${s.title}. ${s.text}. Cinematic, photorealistic, natural light, shallow depth of field, smooth camera movement. ${userContext()}`;
       const clip = await fetchClip(eng, { query: q, prompt, idea: S.current.idea }, ratio, used, (x) => setPh('media', { detail: `escena ${i + 1}: ${x}` })); const { blob, engine: engLabel, kind } = clip;
@@ -306,6 +309,25 @@ export default function Montage({ active }: { active: boolean }) {
     });
     setPh('media', { state: 'ok', engine: ENG_LABEL[eng], detail: `${done} clips listos` });
   };
+
+  /** 🍌 Nano Banana: una imagen 9:16 por escena con gemini-2.5-flash-image (clave Gemini del usuario). Sin Veo. Se cachea por prompt. */
+  const nanoPhase = async () => {
+    const sc = S.current.scenes; const idx = sc.map((_, k) => k).filter((k) => sty(k) === 'nano_banana' && !userClips.current.has(sc[k].id)); if (!idx.length) return;
+    if (!getSettings().geminiKey) { logAdd('warn', 'montage', 'Nano Banana: falta la clave de Gemini (Ajustes · BYOK); se usan gráficos locales.', 'Nano Banana'); app.toast('🍌 Falta tu clave de Gemini en Ajustes · BYOK: uso gráficos locales'); return; }
+    const ratio = S.current.aspect === '16:9' ? '16:9' : S.current.aspect === '1:1' ? '1:1' : '9:16'; let n = 0; let fail = 0;
+    setPh('media', { state: 'run', engine: '🍌 Nano Banana', detail: `imágenes 0/${idx.length}` });
+    for (const k of idx) {
+      const s = sc[k]; const pr = imagePrompt(s, k, getProject()); const sig = 'Nano Banana|' + promptSig(ratio + pr); const have = pipe.current.blobs[s.id];
+      if (have && have.engine === sig) { n++; continue; }
+      try {
+        const blob = await nanoBananaImage(pr, ratio, (x) => setPh('media', { detail: `escena ${k + 1}: ${x}` })); const v = await loadVisual(blob, 'Nano Banana', 'image'); v.dispose();
+        pipe.current.blobs[s.id] = { blob, engine: sig, kind: 'image', via: 'local' }; n++; setPh('media', { detail: `imágenes ${n}/${idx.length}` }); logAdd('ok', 'montage', `Escena ${k + 1}: imagen Nano Banana (${(blob.size / 1024).toFixed(0)} KB)`, 'Nano Banana');
+      } catch (e: any) { fail++; delete pipe.current.blobs[s.id]; logAdd('error', 'montage', `Escena ${k + 1}: ${String(e?.message ?? e)}`, 'Nano Banana'); app.toast(`🍌 ${String(e?.message ?? e).slice(0, 140)}`); if (e?.kind === 'quota' || e?.kind === 'nokey' || e?.kind === 'auth') break; }
+      await new Promise((r) => setTimeout(r, 1500)); // respeta el límite por minuto del plan gratuito
+    }
+    setPh('media', { state: 'ok', engine: '🍌 Nano Banana', detail: `${n}/${idx.length} imágenes${fail ? ` · ${fail} con gráficos locales` : ''}` });
+  };
+  const mediaPhase = async () => { await stockPhase(); await nanoPhase(); };
 
   // ---------- Fase 3: voz + música
   const geminiVoiceNow = () => { const v = getProject().style.geminiVoice; return !v || v === 'auto' ? castVoice(getProject().concept.mood) : v; };
@@ -518,6 +540,18 @@ export default function Montage({ active }: { active: boolean }) {
   const aRef = useRef(autopilot); aRef.current = autopilot;
   useEffect(() => { registerAgent('montage', { autopilot: (a) => aRef.current(a?.idea) }); }, []);
 
+  const [clipTick, setClipTick] = useState(0);
+  const attachClip = async (i: number, f: File) => {
+    const sc = S.current.scenes[i]; if (!sc) return; const isImg = /^image\//.test(f.type) || /\.(jpe?g|png|webp)$/i.test(f.name); const isVid = /^video\//.test(f.type) || /\.(mp4|mov|webm|m4v)$/i.test(f.name);
+    if (!isImg && !isVid) { app.toast('Formato no soportado: usa .mp4, .jpg o .png'); return; }
+    try {
+      const blob = f.slice(0, f.size, f.type || (isImg ? 'image/png' : 'video/mp4')); const v = await loadVisual(blob, 'Clip propio', isImg ? 'image' : 'video'); const dur = v.kind === 'video' ? ((v.el as HTMLVideoElement).duration || 4) : 0; const kind = v.kind === 'video' ? 'video' as const : 'image' as const; v.dispose();
+      userClips.current.set(sc.id, { blob, name: f.name, kind, dur }); delete pipe.current.blobs[sc.id]; patch(i, { clip: { name: f.name, kind, dur } }); setClipTick((x) => x + 1);
+      app.toast(kind === 'video' ? `🎬 Clip adjuntado a la escena ${i + 1}: se recorta/repite al ritmo de la locución` : `🖼️ Imagen adjuntada a la escena ${i + 1}: Ken Burns + subtítulos`);
+    } catch (e: any) { app.toast(`No se pudo leer el clip: ${String(e?.message ?? e).slice(0, 100)}`); }
+  };
+  const removeClip = (i: number) => { const sc = S.current.scenes[i]; if (!sc) return; userClips.current.delete(sc.id); patch(i, { clip: undefined }); setClipTick((x) => x + 1); };
+  const copyGeminiPrompts = async () => { const sc = S.current.scenes; if (!sc.length) { app.toast('No hay escenas'); return; } const ok = await copyText(geminiPromptPack(getProject(), sc, sc.map((x) => estDur(x, S.current.rate)))); app.toast(ok ? `📋 ${sc.length} prompts 9:16 copiados: pégalos en Gemini Pro o Flow` : 'No se pudo copiar al portapapeles'); };
   const patch = (i: number, p: Partial<MScene>) => setScenes((s) => s.map((x, k) => (k === i ? { ...x, ...p } : x)));
   const total = scenes.reduce((a, s) => a + estDur(s, rate), 0);
   const modeSel = st.footage === 'local' ? 'local' : st.footage === 'pixabay' ? 'pix' : 'other';
@@ -588,6 +622,7 @@ export default function Montage({ active }: { active: boolean }) {
           ) : (<>
             <Card className="space-y-3">
               <div className="text-xs text-zinc-500">Idea analizada</div><div className="text-sm text-zinc-200 line-clamp-2">{P.concept.analyzed || idea}</div>
+              <Btn variant="ghost" className="w-full" onClick={copyGeminiPrompts} data-testid="copy-gemini-prompts">📋 Copiar prompts 9:16 para Gemini Pro</Btn>
               <div className="grid grid-cols-2 gap-2">
                 <div><Label>Categoría detectada</Label><select value={P.concept.category || 'general'} onChange={(e) => setPhase('concept', { category: e.target.value })} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 outline-none text-sm">{CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></div>
                 <div><Label>Tono</Label><input value={P.concept.tone} onChange={(e) => setPhase('concept', { tone: e.target.value })} className="w-full h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 outline-none text-sm" /></div>
@@ -609,6 +644,11 @@ export default function Montage({ active }: { active: boolean }) {
                     <label className="relative"><span className="sr-only">Tono de voz de la escena</span><select value={sc.voiceTone ?? 'auto'} onChange={(e) => patch(i, { voiceTone: e.target.value as VoiceTone })} aria-label={`Tono de voz de la escena ${i + 1}`} className="appearance-none h-9 pl-3 pr-3 rounded-full bg-white/10 text-zinc-200 text-[11px] font-bold border border-white/15 outline-none max-w-[110px]">{TONE_LIST.map((t) => <option key={t.id} value={t.id}>{TONE_SHORT[t.id]}</option>)}</select></label>
                     <button onClick={() => { setScenes((x) => x.filter((_, k) => k !== i)); app.toast('Escena eliminada'); }} className="w-11 h-11 grid place-items-center text-red-400" aria-label="Eliminar escena"><Trash2 size={17} /></button></div>
                   <div><div className="text-[10px] font-bold tracking-wider text-zinc-500 uppercase mb-1">Locución</div><textarea value={sc.text} onChange={(e) => patch(i, { text: e.target.value })} rows={3} className="w-full bg-ink-700 rounded-xl p-2.5 text-[15px] outline-none border border-white/10 focus:border-brand resize-none" aria-label="Texto de la locución" /></div>
+                  <div className="flex items-center gap-2 flex-wrap" data-clip-tick={clipTick}>
+                    <label className="h-10 px-3 rounded-xl bg-white/10 border border-white/15 text-xs font-bold text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer active:scale-95">🎬 Adjuntar clip/imagen (.mp4 / .jpg / .png)<input type="file" data-testid={`attach-${i}`} accept="video/mp4,video/*,image/jpeg,image/png,image/webp,image/*,.mp4,.mov,.webm,.jpg,.jpeg,.png,.webp" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void attachClip(i, f); }} /></label>
+                    {sc.clip && (() => { const has = userClips.current.has(sc.id); return <span className={`text-[11px] rounded-full px-2.5 py-1 border ${has ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-amber-500/15 border-amber-500/40 text-amber-300'}`}>{has ? `${sc.clip.kind === 'video' ? '🎞️' : '🖼️'} ${sc.clip.name.slice(0, 26)}${sc.clip.kind === 'video' ? ` · ${sc.clip.dur.toFixed(1)} s → se ajusta a la voz` : ''}` : `⚠️ ${sc.clip.name.slice(0, 22)}: vuelve a adjuntarlo`}</span>; })()}
+                    {sc.clip && <button onClick={() => removeClip(i)} className="w-9 h-9 grid place-items-center text-red-400" aria-label="Quitar clip adjunto">✕</button>}
+                  </div>
                   {styleOf(sc, modeNow()) === 'explainer_viral' && (() => { const ex = explainerFor(sc, i, scenes.length); const sel = 'h-10 px-2 rounded-xl bg-ink-700 border border-white/10 text-xs outline-none w-full';
                     return <details className="rounded-xl bg-white/5 p-2"><summary className="text-xs font-bold text-zinc-300 min-h-[36px] flex items-center">⚡ Pegatinas, mundo, prop y mascota</summary>
                       <div className="space-y-2 pt-2">

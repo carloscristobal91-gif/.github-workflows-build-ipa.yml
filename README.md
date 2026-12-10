@@ -50,3 +50,7 @@ Kokoro corre 100 % en el WebView con `kokoro-js` (ONNX Runtime Web / WASM, `q8`)
 
 ### ⚡ Explicativo Viral (v13)
 Modo visual `explainer_viral` (`renderers/explainerMotionRenderer.ts`, `lib/explainer.ts`): pegatinas neo-brutalistas, mundos (`dark_spotlight`/`yellow_pop`/`offwhite_grid`), props vectoriales (tarjetas que se reordenan, podio, lupa, camino, antes/ahora), mascota, whip-wipe de 180 ms, karaoke palabra a palabra y SFX `pop`. Tipografías (Montserrat 900, Anton, Plus Jakarta Sans 800) empaquetadas con `@fontsource`. «Montar Reel con IA» lo activa por defecto.
+
+## v14 — Nano Banana + clips de Gemini Pro / Flow
+- Modo visual **🍌 Nano Banana (Imágenes IA 9:16)**: `gemini-2.5-flash-image` con tu clave de Gemini (Ajustes · BYOK), `responseModalities: ["IMAGE"]`, `aspectRatio 9:16`. Ken Burns + subtítulos karaoke + voz + música. Nunca llama a Veo. Si tu clave no tiene cuota gratuita de imágenes, se avisa y se usan gráficos locales.
+- Paso 2: **📋 Copiar prompts 9:16 para Gemini Pro** (con la memoria de marca) y **🎬 Adjuntar clip/imagen** por escena (el vídeo se recorta/repite a la duración de la locución). Los adjuntos viven en memoria: tras recargar la app hay que volver a adjuntarlos.
