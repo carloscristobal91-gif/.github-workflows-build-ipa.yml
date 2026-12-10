@@ -10,19 +10,19 @@ export const BLENDER_ENGINE_LABEL = { CYCLES: 'CYCLES (Fotorrealista GPU)', EEVE
 const native = () => Capacitor.isNativePlatform();
 const base = () => getSettings().blenderUrl.trim().replace(/\/+$/, '');
 
-interface Res { status: number; json?: any; blob?: Blob }
+export interface Res { status: number; json?: any; blob?: Blob }
 /** HTTP contra el puente: fetch (CORS abierto en el servidor) y, en Android, cliente nativo si falla o la URL es http:// (evita contenido mixto). */
-async function http(path: string, o: { method?: string; json?: unknown; blob?: boolean; timeout?: number } = {}): Promise<Res> {
-  const url = /^https?:\/\//.test(path) ? path : base() + path; if (!/^https?:\/\//i.test(url)) throw new ApiError('nokey', 'Falta la URL del servidor Blender: Ajustes → Puente Blender 3D', undefined, 'Blender');
+export async function http(path: string, o: { method?: string; json?: unknown; blob?: boolean; timeout?: number; base?: string; headers?: Record<string, string>; mime?: string } = {}): Promise<Res> {
+  const url = /^https?:\/\//.test(path) ? path : (o.base ?? base()) + path; if (!/^https?:\/\//i.test(url)) throw new ApiError('nokey', 'Falta la URL del servidor Blender: Ajustes → Puente Blender 3D', undefined, 'Blender');
   const method = o.method ?? 'GET'; const viaNative = async (): Promise<Res> => {
-    const r = await CapacitorHttp.request({ url, method, headers: o.json ? { 'Content-Type': 'application/json' } : {}, data: o.json, responseType: o.blob ? 'blob' : 'json', connectTimeout: 15000, readTimeout: o.timeout ?? 120000 });
-    if (o.blob && r.status < 400) { const bin = atob(String(r.data)); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return { status: r.status, blob: new Blob([u], { type: 'video/mp4' }) }; }
+    const r = await CapacitorHttp.request({ url, method, headers: { ...(o.json ? { 'Content-Type': 'application/json' } : {}), ...o.headers }, data: o.json, responseType: o.blob ? 'blob' : 'json', connectTimeout: 15000, readTimeout: o.timeout ?? 120000 });
+    if (o.blob && r.status < 400) { const bin = atob(String(r.data)); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return { status: r.status, blob: new Blob([u], { type: o.mime ?? 'video/mp4' }) }; }
     return { status: r.status, json: r.data };
   };
   if (native() && url.startsWith('http:')) return viaNative();
   try {
     const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), o.timeout ?? 120000);
-    const res = await fetch(url, { method, headers: o.json ? { 'Content-Type': 'application/json' } : undefined, body: o.json ? JSON.stringify(o.json) : undefined, signal: ctl.signal }).finally(() => clearTimeout(to));
+    const res = await fetch(url, { method, headers: { ...(o.json ? { 'Content-Type': 'application/json' } : {}), ...o.headers }, body: o.json ? JSON.stringify(o.json) : undefined, signal: ctl.signal }).finally(() => clearTimeout(to));
     return o.blob && res.ok ? { status: res.status, blob: await res.blob() } : { status: res.status, json: await res.json().catch(() => ({})) };
   } catch (e: any) {
     if (native()) return viaNative().catch((e2) => { throw new ApiError('network', `Blender: sin conexión con ${new URL(url).host} (${e2?.message ?? e2})`, undefined, 'Blender'); });

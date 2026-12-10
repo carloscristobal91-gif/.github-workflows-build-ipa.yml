@@ -25,7 +25,7 @@ export function buildMix(music: AudioBuffer | null, voices: VoiceClip[], opts: {
 }
 
 export async function decode(blob: Blob): Promise<AudioBuffer> {
-  const ctx = newAudioContext(); const b = await ctx.decodeAudioData(await blob.arrayBuffer()); ctx.close(); return b;
+  const ctx = newAudioContext(); const b = await ctx.decodeAudioData((await blob.arrayBuffer()).slice(0)); ctx.close(); return b; // slice(0): decodeAudioData desconecta el ArrayBuffer; la duración real sale de AudioBuffer.duration
 }
 
 /** Detecta tramos con voz (RMS por ventanas). Devuelve segmentos [inicio, fin] a conservar. */
@@ -43,4 +43,11 @@ export async function speechSegments(blob: Blob, thresholdDb = -38, minSilence =
   const merged: [number, number][] = [];
   for (const s of segs) { const p = merged[merged.length - 1]; if (p && s[0] - p[1] < 0.05) p[1] = s[1]; else merged.push([...s]); }
   return { segs: merged, duration: buf.duration };
+}
+
+/** Cambia el tono (factor `p`, 0,85–1,15) remuestreando el AudioBuffer; para conservar la velocidad, pide al motor speed/p. */
+export function applyPitch(b: AudioBuffer, p: number): AudioBuffer {
+  if (Math.abs(p - 1) < 0.015) return b; const n = Math.max(1, Math.floor(b.length / p)); const ctx = newAudioContext(); const out = ctx.createBuffer(b.numberOfChannels, n, b.sampleRate); ctx.close();
+  for (let c = 0; c < b.numberOfChannels; c++) { const src = b.getChannelData(c), dst = out.getChannelData(c); for (let i = 0; i < n; i++) { const x = i * p, i0 = Math.floor(x), f = x - i0; dst[i] = (src[i0] ?? 0) * (1 - f) + (src[i0 + 1] ?? src[i0] ?? 0) * f; } }
+  return out;
 }

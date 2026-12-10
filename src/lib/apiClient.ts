@@ -173,10 +173,10 @@ export function pcmToWav(pcm: Uint8Array, rate = 24000, ch = 1): Blob {
 export const GEMINI_STYLE_ES = 'Narra con tono cercano, ágil y natural en español de España';
 export const GEMINI_STYLE_CALM = 'Narra con tono sereno y pausado en español de España';
 /** Voz expresiva de Gemini (audio nativo) con tu clave de Gemini. Ante 503/429 reintenta 2 veces y luego prueba el modelo TTS de respaldo. */
-export async function geminiTTS(text: string, voiceName = 'Kore', o: { delivery?: 'dynamic' | 'calm'; mood?: string; vocalDirection?: string } = {}): Promise<Blob> {
+export async function geminiTTS(text: string, voiceName = 'Kore', o: { delivery?: 'dynamic' | 'calm'; mood?: string; vocalDirection?: string; toneInstr?: string } = {}): Promise<Blob> {
   const s = getSettings(); const key = s.geminiKey; if (!key) throw new ApiError('nokey', 'Gemini: falta la API Key en Ajustes', undefined, 'Gemini');
   const dir = o.delivery === 'calm' ? GEMINI_STYLE_CALM : GEMINI_STYLE_ES; // prefijo corto: menos latencia hasta el primer audio
-  const ms = moodStyle(o.mood), vd = (o.vocalDirection || '').trim(); const prompt = `${dir}${ms ? ' ' + ms : ''}${vd ? ` (${vd})` : ''}: ${text}`;
+  const ms = o.toneInstr ? 'con ' + o.toneInstr.replace(/^./, (c) => c.toLowerCase()) : moodStyle(o.mood), vd = (o.vocalDirection || '').trim(); const prompt = `${dir}${ms ? ' ' + ms : ''}${vd ? ` (${vd})` : ''}: ${text}`;
   const chain = [s.geminiTtsModel].filter(Boolean); let last: any; // un solo modelo TTS: sin respaldos que puedan devolver 404 let last: any;
   for (let mi = 0; mi < chain.length; mi++) {
     const model = chain[mi];

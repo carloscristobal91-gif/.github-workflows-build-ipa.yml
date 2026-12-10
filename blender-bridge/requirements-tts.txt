@@ -1,0 +1,7 @@
+# Motores TTS opcionales (build-arg TTS=1). Los modelos se descargan la primera vez que se usan.
+numpy
+soundfile
+torch
+kokoro>=0.9.4
+chatterbox-tts
+qwen-tts

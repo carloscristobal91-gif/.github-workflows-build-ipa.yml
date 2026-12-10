@@ -13,14 +13,14 @@ export const PHASES: { id: PhaseId; label: string; short: string }[] = [
   { id: 'concept', label: 'Concepto', short: 'Idea' }, { id: 'script', label: 'Guion y escenas', short: 'Guion' }, { id: 'style', label: 'Estilo, voz y música', short: 'Estilo' },
   { id: 'generate', label: 'Generación y vista previa', short: 'Generar' }, { id: 'export', label: 'Exportación', short: 'Exportar' },
 ];
-export interface MScene { id: string; text: string; title: string; sub: string; cat: CatId; visual?: string; kw?: string; art?: string; pose?: string; prop?: string; cstyle?: string; vocalDirection?: string; backdropType?: string; cartela?: string; emotion?: string; dialogue?: { a: string; b: string }; visualStyle?: import('./visual').VisualStyle; graphicData?: import('./visual').GraphicData; cameraShot?: import('./cinema').CameraShot; cameraMove?: import('./cinema').CameraMove; keyProp?: import('./keyprops').KeyProp; enter?: 'left' | 'right' | 'none'; sfx?: 'thunder' | 'lock' | 'sting' | 'none'; speechBubble?: string | null; characters?: CharacterDesign[] }
+export interface MScene { id: string; text: string; title: string; sub: string; cat: CatId; visual?: string; kw?: string; art?: string; pose?: string; prop?: string; cstyle?: string; vocalDirection?: string; voiceTone?: import('./tones').VoiceTone; backdropType?: string; cartela?: string; emotion?: string; dialogue?: { a: string; b: string }; visualStyle?: import('./visual').VisualStyle; graphicData?: import('./visual').GraphicData; cameraShot?: import('./cinema').CameraShot; cameraMove?: import('./cinema').CameraMove; keyProp?: import('./keyprops').KeyProp; enter?: 'left' | 'right' | 'none'; sfx?: 'thunder' | 'lock' | 'sting' | 'none'; speechBubble?: string | null; characters?: CharacterDesign[] }
 export interface Suggestion { text: string; at: number; source: 'chip' | 'user' }
 interface Meta { rev: number; basedOn: number; done: boolean; suggestions: Suggestion[] }
 export interface Project {
   v: 1; id: string; sampleId?: string; cur: PhaseId;
   concept: Meta & { focus: Focus; idea: string; title: string; aspect: Aspect; tone: string; category: string; analyzed: string; mood: Mood; scope: 'full' | 'chapters'; part: number; storyState: string; summary: string; roster: CharacterDesign[]; options: string[]; chosen: string; interactive: boolean };
   script: Meta & { scenes: MScene[]; topic: string };
-  style: Meta & { grade: 'none' | 'cine' | 'doc' | 'moody' | 'vivid'; trans: 'cross' | 'zoom'; captions: boolean; musicName: string; pal: number; musicVol: number; duck: boolean; duckLevel: number; engine: 'auto' | 'gemini' | 'eleven' | 'openai' | 'native' | 'none'; lang: string; rate: number; oaVoice: string; nativeVoice: string; pitch: number; look: string; delivery: 'dynamic' | 'calm'; geminiVoice: string; musicTheme: 'auto' | MusicTheme | 'none'; fotonovela: boolean; visualMode?: import('./visual').VisualMode };
+  style: Meta & { grade: 'none' | 'cine' | 'doc' | 'moody' | 'vivid'; trans: 'cross' | 'zoom'; captions: boolean; musicName: string; pal: number; musicVol: number; duck: boolean; duckLevel: number; engine: 'auto' | 'gemini' | 'eleven' | 'openai' | 'native' | 'none' | 'kokoro' | 'qwen3' | 'chatterbox' | 'ttsopen'; voiceTone: import('./tones').VoiceTone; lang: string; rate: number; oaVoice: string; nativeVoice: string; pitch: number; look: string; delivery: 'dynamic' | 'calm'; geminiVoice: string; musicTheme: 'auto' | MusicTheme | 'none'; fotonovela: boolean; visualMode?: import('./visual').VisualMode };
   generate: Meta & { videoId?: string; engine?: string; seconds?: number; lowBitrate: boolean };
   export: Meta & { fileName: string; saved: boolean };
 }
@@ -29,12 +29,12 @@ export const emptyProject = (): Project => ({
   v: 1, id: Math.random().toString(36).slice(2), cur: 'concept',
   concept: { ...meta(), focus: 'auto', idea: '', title: '', aspect: '9:16', tone: '', category: '', analyzed: '', mood: 'upbeat_trivia', scope: 'full', part: 1, storyState: '', summary: '', roster: [], options: ['', '', ''], chosen: '', interactive: false },
   script: { ...meta(), scenes: [], topic: '' },
-  style: { ...meta(), grade: 'cine', trans: 'cross', captions: true, musicName: '', pal: -1, musicVol: 0.22, duck: true, duckLevel: 0.25, engine: 'auto', lang: 'es', rate: 1, oaVoice: 'nova', nativeVoice: '', pitch: 1, look: '', delivery: 'dynamic', geminiVoice: 'auto', musicTheme: 'auto', fotonovela: false, visualMode: 'mixto' },
+  style: { ...meta(), grade: 'cine', trans: 'cross', captions: true, musicName: '', pal: -1, musicVol: 0.22, duck: true, duckLevel: 0.25, engine: 'auto', voiceTone: 'auto', lang: 'es', rate: 1, oaVoice: 'nova', nativeVoice: '', pitch: 1, look: '', delivery: 'dynamic', geminiVoice: 'auto', musicTheme: 'auto', fotonovela: false, visualMode: 'mixto' },
   generate: { ...meta(), lowBitrate: false },
   export: { ...meta(), fileName: '', saved: false },
 });
 const KEY = 'avs.project.v1';
-let cur: Project = (() => { try { const p = JSON.parse(localStorage.getItem(KEY) || 'null'); if (p?.v === 1) { const e = emptyProject(); const st = { ...e.style, ...(p.style ?? {}) } as any; if (!['auto', 'eleven', 'openai', 'native', 'none'].includes(st.engine)) st.engine = 'auto'; if (typeof st.musicName !== 'string') st.musicName = ''; if (typeof st.pal !== 'number') st.pal = -1; delete st.track; return { ...e, ...p, style: st }; } } catch { /* */ } return emptyProject(); })();
+let cur: Project = (() => { try { const p = JSON.parse(localStorage.getItem(KEY) || 'null'); if (p?.v === 1) { const e = emptyProject(); const st = { ...e.style, ...(p.style ?? {}) } as any; if (!['auto', 'gemini', 'eleven', 'openai', 'native', 'none', 'kokoro', 'qwen3', 'chatterbox', 'ttsopen'].includes(st.engine)) st.engine = 'auto'; if (!st.voiceTone) st.voiceTone = 'auto'; if (typeof st.musicName !== 'string') st.musicName = ''; if (typeof st.pal !== 'number') st.pal = -1; delete st.track; return { ...e, ...p, style: st }; } } catch { /* */ } return emptyProject(); })();
 const subs = new Set<() => void>(); let t = 0;
 const emit = () => { subs.forEach((f) => f()); clearTimeout(t); t = window.setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(cur)); } catch { /* sin almacenamiento */ } }, 250); };
 export const getProject = () => cur;

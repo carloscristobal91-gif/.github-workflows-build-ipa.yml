@@ -27,3 +27,8 @@ Coloca `templates/<backdropType>.blend` (p. ej. `hacienda_candlelit_hall.blend`)
 
 ## Variables
 `BLENDER_PATH` (por defecto `/opt/blender/blender`), `JOBS_DIR`, `KEEP_JOBS`, `USE_XVFB=1` (EEVEE usa Xvfb si no hay `DISPLAY`).
+
+## TTS de código abierto (`/tts/*`)
+`POST /tts/{kokoro|qwen3|chatterbox|ttsopen}` con `{text, voice, speed, tone, instruction, exaggeration, cfgWeight, referenceVoice, language, sampleRate: 24000|44100}` → `audio/wav`.
+`GET /tts/engines` (estado), `GET /tts/voices`, `POST /tts/upload-voice` (multipart `.wav/.mp3` para clonar con Qwen3-TTS y Chatterbox) y `POST /tts/upload-voice-b64` (JSON, usado por la app).
+Los modelos se cargan la primera vez que se usan (GPU si hay). Imagen con motores: `docker build --build-arg TTS=1 …` (tag `latest-tts`). `TTSOPEN_URL`/`TTSOPEN_KEY` apuntan al endpoint gratuito compatible OpenAI; `BRIDGE_TOKEN` protege `/tts/*`.

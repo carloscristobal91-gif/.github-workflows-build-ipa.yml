@@ -15,7 +15,7 @@ import { inferBackdrop, isBackdrop } from '../lib/backdrops';
 import { fruitDialogue, normDialogue, bubbleFor, moodFor, defaultCharacters, defaultVocal, offlineContinuation, rosterText, isMood } from '../lib/story';
 import { normChar, type CharacterDesign } from '../lib/characters';
 import { sanitizeNarration } from '../lib/text';
-import { buildMix, decode, type VoiceClip } from '../lib/audio';
+import { applyPitch, buildMix, decode, type VoiceClip } from '../lib/audio';
 import { clearMusic, loadMusic, musicBuffer, setMusic } from '../lib/music';
 import { nativeSpeak, nativeTtsProblem, nativeTtsSupported, nativeVoices, type NativeVoice } from '../lib/nativeTts';
 import { hasWebAudio, newAudioContext } from '../lib/caps';
@@ -24,6 +24,9 @@ import { castVoice, GEMINI_VOICES, ELEVEN_DEFAULT, ELEVEN_PREMADE, getSettings, 
 import { lastRecording, runFor, startRecording } from '../lib/recorder';
 import { registerAgent } from '../lib/agents';
 import BlenderBridge from '../components/BlenderBridge';
+import { EngineOptions } from '../components/TtsEnginesPanel';
+import { TONE_LIST, TONE_SHORT, toneProfile, type VoiceTone } from '../lib/tones';
+import { ENGINE_LABEL, ENGINE_PILL, bridgeBase, bridgeSynth, checkBridge, engineProblem, isBridgeEngine, BRIDGE_ENGINES, type BridgeEngine } from '../lib/ttsEngines';
 import { buildJob, drawSpeech, exportBlenderPackage, jobSig, renderOnBlender } from '../lib/blender';
 import ProductionPanel, { HeaderExport, ScenePrompt } from '../components/ProductionPanel';
 import { PHASES, acceptStale, addSuggestion, getProject, isStale, lockReason, markDone, resetProject, setCur, setPhase, useP, useProject, userContext, type MScene, type Focus, type PhaseId as PId } from '../lib/project';
@@ -299,18 +302,27 @@ export default function Montage({ active }: { active: boolean }) {
 
   // ---------- Fase 3: voz + música
   const geminiVoiceNow = () => { const v = getProject().style.geminiVoice; return !v || v === 'auto' ? castVoice(getProject().concept.mood) : v; };
-  const ttsBlob = async (text: string, eng: 'gemini' | 'openai' | 'eleven', i = -1) => {
-    if (eng === 'gemini') return geminiTTS(text, geminiVoiceNow(), { delivery: getProject().style.delivery ?? 'dynamic', mood: getProject().concept.mood, vocalDirection: i >= 0 ? S.current.scenes[i]?.vocalDirection : undefined });
+  /** Tono efectivo de una escena (i<0: el del proyecto): override por escena → proyecto → Auto (mood del orquestador). */
+  const toneFor = (i: number): VoiceTone => (i >= 0 ? S.current.scenes[i]?.voiceTone : undefined) ?? getProject().style.voiceTone ?? 'auto';
+  const ttsBlob = async (text: string, eng: 'gemini' | 'openai' | 'eleven', i = -1, toneOver?: VoiceTone) => {
+    const tn = toneOver ?? toneFor(i), mood = getProject().concept.mood;
+    if (eng === 'gemini') return geminiTTS(text, geminiVoiceNow(), { delivery: getProject().style.delivery ?? 'dynamic', mood, vocalDirection: i >= 0 ? S.current.scenes[i]?.vocalDirection : undefined, toneInstr: tn === 'auto' ? undefined : toneProfile(tn, mood).instr });
     if (eng === 'openai') return openaiTTS(text, oaVoice, rate);
     const sc = S.current.scenes; const st0 = getProject().style; // previous_text / next_text = locución de las escenas vecinas (entonación continua)
     return elevenTTS(text, undefined, { previous_text: i > 0 ? sc[i - 1]?.text : undefined, next_text: i >= 0 ? sc[i + 1]?.text : undefined, delivery: st0.delivery ?? 'dynamic', rate: st0.rate ?? 1 });
   };
-  const ENGN = { gemini: 'Gemini TTS (expresiva)', openai: 'OpenAI TTS', eleven: 'ElevenLabs', native: 'Voz de Android (nativa)', none: 'Sin locución' } as const;
+  /** TODOS los motores devuelven un Blob/ArrayBuffer que pasa por decodeAudioData(arrayBuffer.slice(0)): AudioBuffer.duration manda en tiempos, subtítulos, ducking y exportación. */
+  const ttsBuf = async (text: string, eng: 'gemini' | 'openai' | 'eleven' | BridgeEngine, i = -1, toneOver?: VoiceTone): Promise<AudioBuffer> => {
+    if (!isBridgeEngine(eng)) return decode(await ttsBlob(text, eng, i, toneOver));
+    const r = await bridgeSynth(eng, text, { tone: toneOver ?? toneFor(i), mood: getProject().concept.mood, rate: S.current.rate, lang: S.current.lang });
+    return applyPitch(await decode(r.blob), r.pitch);
+  };
+  const ENGN = { gemini: 'Gemini TTS (expresiva)', openai: 'OpenAI TTS', eleven: 'ElevenLabs', native: 'Voz de Android (nativa)', none: 'Sin locución', kokoro: ENGINE_LABEL.kokoro, qwen3: ENGINE_LABEL.qwen3, chatterbox: ENGINE_LABEL.chatterbox, ttsopen: ENGINE_LABEL.ttsopen } as const; type TEng = keyof typeof ENGN;
   /** Duración = AudioBuffer.duration (decodeAudioData) + 0,35 s. Nunca HTMLAudioElement.duration. */
   const sceneDur = (b: AudioBuffer, i: number) => { const d = Number.isFinite(b.duration) && b.duration > 0.2 ? b.duration + 0.35 : estDur(S.current.scenes[i], S.current.rate); return d; };
   const audioPhase = async () => {
     const sc = S.current.scenes; const rt = S.current.rate; const lg = S.current.lang; setVoiceNote(null);
-    const pick = S.current.engine; let eng: 'gemini' | 'eleven' | 'openai' | 'native' | 'none' = pick === 'auto' ? autoEngine() : pick;
+    const pick = S.current.engine; let eng: TEng = pick === 'auto' ? autoEngine() : pick;
     if (alt.current.audio) eng = 'none';
     if (pick === 'auto' && eng === 'native' && getSettings().elevenKey) eng = 'eleven'; // con clave de ElevenLabs nunca se cae a la voz robótica de Android sin avisar
     if ((eng === 'openai' || eng === 'eleven') && (getSettings().mode !== 'cloud' || !(eng === 'openai' ? getSettings().openaiKey : getSettings().elevenKey))) {
@@ -318,34 +330,46 @@ export default function Montage({ active }: { active: boolean }) {
     }
     if (eng === 'gemini' && !getSettings().geminiKey) throw new ApiError('nokey', 'Para la voz Gemini pega tu clave de Gemini en Ajustes', undefined, ENGN.gemini);
     let note: string | null = null;
+    const fbFor = (): TEng => (getSettings().geminiKey ? 'gemini' : nativeTtsSupported() ? 'native' : 'none');
+    if (isBridgeEngine(eng)) { // motor abierto: comprueba configuración y que el servidor responda; si no, respaldo automático
+      let why = engineProblem(eng);
+      if (!why && !(eng === 'ttsopen' && getSettings().ttsopenUrl)) { const c = await checkBridge(); const info = c.engines?.[eng]; why = !c.ok ? c.msg : eng === 'ttsopen' ? (info?.configured ? '' : 'TTSOpen no está configurado en el servidor (TTSOPEN_URL)') : info?.installed ? '' : `${ENGINE_LABEL[eng]} no está instalado en el servidor (usa la imagen «-tts»)`; }
+      if (why) { const fb = fbFor(); logAdd('warn', 'montage', `${ENGINE_LABEL[eng]} no disponible: ${why}. Respaldo: ${ENGN[fb]}`, ENGINE_LABEL[eng]); note = `${ENGINE_LABEL[eng]} no disponible (${why}). Se usa ${ENGN[fb]}.`; eng = fb; }
+    }
     if (eng === 'native') {
       const prob = await nativeTtsProblem(lg);
-      if (prob) { if (pick === 'auto' || alt.current.audio) { eng = 'none'; note = 'Sin voz: ' + prob; } else throw new ApiError('tts', prob, undefined, ENGN.native); }
+      if (prob) { if (pick === 'auto' || alt.current.audio || isBridgeEngine(pick)) { eng = 'none'; note = 'Sin voz: ' + prob; } else throw new ApiError('tts', prob, undefined, ENGN.native); }
     }
     if (eng === 'none' && !note) note = pick === 'none' ? 'Locución desactivada: el vídeo se exportará sin voz.' : alt.current.audio ? 'Modo sin locución: el vídeo se exportará sin voz.' : nativeTtsSupported() ? 'No hay voz disponible: el vídeo se exportará SIN locución.' : 'Fuera de la app Android no hay voz gratuita: añade una clave de ElevenLabs/OpenAI en Ajustes. El vídeo saldrá sin locución.';
     setVoiceNote(note);
-    const name = ENGN[eng];
+    let name: string = ENGN[eng];
     setPh('audio', { state: 'run', err: undefined, engine: name, detail: 'generando…' }); logAdd('info', 'montage', `Voz con motor: ${name}`, name);
     if (eng === 'none') logAdd('warn', 'montage', 'Sin locución: no hay voz disponible o está desactivada (no se usan sonidos sintéticos)');
     const clips: (AudioBuffer | null)[] = new Array(sc.length).fill(null); const durs: number[] = new Array(sc.length).fill(0);
+    const runGen = async () => {
     if (eng === 'none') sc.forEach((s0, i) => { durs[i] = estDur(s0, rt); });
     else if (eng === 'native') { // el motor de Android sintetiza en cola: se mantiene secuencial
       for (let i = 0; i < sc.length; i++) {
         if (!sanitizeNarration(sc[i].text)) { durs[i] = userClips.current.get(sc[i].id)?.dur ?? 4; continue; }
         let b: AudioBuffer;
-        try { b = await nativeSpeak(sanitizeNarration(sc[i].text), lg, rt, S.current.pitch, S.current.nativeVoice); } catch (e: any) { if (e instanceof ApiError) throw e; throw new ApiError('tts', `${name}: ${e?.message ?? e}`, undefined, name); }
+        try { const pf = toneProfile(toneFor(i), getProject().concept.mood); b = await nativeSpeak(sanitizeNarration(sc[i].text), lg, rt * pf.speed, S.current.pitch * pf.pitch, S.current.nativeVoice); } catch (e: any) { if (e instanceof ApiError) throw e; throw new ApiError('tts', `${name}: ${e?.message ?? e}`, undefined, name); }
         clips[i] = b; durs[i] = sceneDur(b, i); setPh('audio', { detail: `locución ${i + 1}/${sc.length}` }); setProg(0.3 + ((i + 1) / sc.length) * 0.2);
       }
     } else { // Gemini / ElevenLabs / OpenAI: todas las escenas EN PARALELO, con caché en memoria y reintento ante 429/503
-      const stl = getProject().style; const voice = eng === 'gemini' ? geminiVoiceNow() : eng === 'eleven' ? premadeVoiceOr(getSettings().elevenVoice) : stl.oaVoice;
+      const stl = getProject().style; const gs = getSettings(); const voice = eng === 'gemini' ? geminiVoiceNow() : eng === 'eleven' ? premadeVoiceOr(gs.elevenVoice) : eng === 'kokoro' ? gs.kokoroVoice : eng === 'ttsopen' ? gs.ttsopenVoice : eng === 'qwen3' ? 'q' + gs.qwenRef : eng === 'chatterbox' ? 'c' + gs.chatterboxRef : stl.oaVoice;
       let done = 0, hits = 0; const n = sc.length; const tick = () => { setPh('audio', { detail: `Generando locuciones en paralelo (${done}/${n})...${hits ? ` · ${hits} desde caché` : ''}` }); setProg(0.3 + (done / n) * 0.2); }; tick();
       const one = async (i: number) => {
-        const text = sanitizeNarration(sc[i].text); if (!text) { durs[i] = userClips.current.get(sc[i].id)?.dur ?? 4; done++; tick(); return; } const key = `${eng}_${voice}|${stl.delivery ?? 'dynamic'}|${stl.rate ?? 1}|${getProject().concept.mood}|${sc[i].vocalDirection ?? ''}_${text}`; let b = ttsCache.get(key);
+        const text = sanitizeNarration(sc[i].text); if (!text) { durs[i] = userClips.current.get(sc[i].id)?.dur ?? 4; done++; tick(); return; } const key = `${eng}_${voice}|${toneFor(i)}|${stl.delivery ?? 'dynamic'}|${stl.rate ?? 1}|${getProject().concept.mood}|${sc[i].vocalDirection ?? ''}_${text}`; let b = ttsCache.get(key);
         if (b) hits++;
-        else { try { b = await retryTts(async () => decode(await ttsBlob(text, eng as 'gemini' | 'eleven' | 'openai', i))); } catch (e: any) { if (e instanceof ApiError) throw e; throw new ApiError('tts', `${name}: ${e?.message ?? e}`, undefined, name); } ttsCache.set(key, b); }
+        else { try { b = await retryTts(async () => ttsBuf(text, eng as 'gemini' | 'eleven' | 'openai' | BridgeEngine, i)); } catch (e: any) { if (e instanceof ApiError) throw e; throw new ApiError('tts', `${name}: ${e?.message ?? e}`, undefined, name); } ttsCache.set(key, b); }
         clips[i] = b; durs[i] = sceneDur(b, i); done++; tick();
       };
-      await runPool(sc.map((_, i) => () => one(i)), eng === 'gemini' ? 8 : 3);
+      await runPool(sc.map((_, i) => () => one(i)), eng === 'gemini' ? 8 : eng === 'ttsopen' ? 2 : isBridgeEngine(eng) ? 1 : 3);
+    }
+    };
+    try { await runGen(); } catch (e: any) { // un motor abierto que cae a mitad de camino: se reintenta todo con el respaldo (nunca se queda a medias)
+      if (!isBridgeEngine(eng) || e?.kind === 'other') throw e; const bad = eng, fb = fbFor(); logAdd('warn', 'montage', `${ENGINE_LABEL[bad]} falló (${e?.message}). Respaldo: ${ENGN[fb]}`, ENGINE_LABEL[bad]);
+      eng = fb; if (eng === 'native' && (await nativeTtsProblem(lg))) eng = 'none'; name = ENGN[eng]; setVoiceNote(`${ENGINE_LABEL[bad]} falló (${String(e?.message ?? e).slice(0, 120)}). Se usó ${name}.`); setPh('audio', { engine: name, detail: 'reintentando con el respaldo…' }); clips.fill(null); durs.fill(0); await runGen();
     }
     { const tot0 = durs.reduce((a, b) => a + b, 0), minTot = Math.max(12, sc.length * 2.4); if (tot0 < minTot && clips.some(Boolean)) { const k = minTot / tot0; logAdd('warn', 'montage', `Duración total ${tot0.toFixed(1)}s < mínimo ${minTot.toFixed(1)}s: se amplía`); for (let i = 0; i < durs.length; i++) durs[i] *= k; } }
     const total = durs.reduce((a, b) => a + b, 0); durs.forEach((d, i) => logAdd('info', 'montage', `Escena ${i + 1}: ${(clips[i]?.duration ?? d).toFixed(1)}s`)); logAdd('info', 'montage', `Total: ${total.toFixed(1)}s`); const mname = getProject().style.musicName; setPh('audio', { detail: mname ? 'preparando música…' : 'sin música' });
@@ -446,13 +470,14 @@ export default function Montage({ active }: { active: boolean }) {
   };
   const resetPipe = () => { markDone('script', false); markDone('style', false); markDone('generate', false); markDone('export', false); pipe.current = { blobs: {}, clips: null, durs: null, music: null, audioEng: '' }; alt.current = { script: false, media: 0, audio: false, render: false }; setPhases(PHASES0.map((p) => ({ ...p }))); logClear(); };
 
-  const previewVoice = async () => {
-    const t = 'Hola, así sonará la voz de tu vídeo.'; const e = effEngine;
+  const previewVoice = async (sample?: string, toneOver?: VoiceTone) => {
+    const t = sample ?? 'Hola, así sonará la voz de tu vídeo.'; const e = effEngine;
     if (e === 'none') return app.toast('No hay voz disponible: el vídeo saldrá sin locución');
-    setPreviewing('voz');
+    setPreviewing(sample ? 'tono' : 'voz');
     try {
       let b: AudioBuffer;
-      if (e === 'native') { const prob = await nativeTtsProblem(lang); if (prob) throw new Error(prob); b = await nativeSpeak(t, lang, rate, pitch, nativeVoice); } else b = await decode(await ttsBlob(t, e));
+      if (e === 'native') { const prob = await nativeTtsProblem(lang); if (prob) throw new Error(prob); const pf = toneProfile(toneOver ?? toneFor(-1), getProject().concept.mood); b = await nativeSpeak(t, lang, rate * pf.speed, pitch * pf.pitch, nativeVoice); }
+      else { if (isBridgeEngine(e) && engineProblem(e)) throw new Error(engineProblem(e)); b = await ttsBuf(t, e, -1, toneOver); }
       const ac = newAudioContext(); prevAC.current?.close(); prevAC.current = ac; const src = ac.createBufferSource(); src.buffer = b; src.connect(ac.destination); src.onended = () => setPreviewing(null); src.start();
     } catch (er: any) { { const m = er?.message ? String(er.message).slice(0, 200) : explainError(er).title; app.toast('Voz: ' + m); logAdd('error', 'voz', 'Preescucha: ' + m); }; setPreviewing(null); }
   };
@@ -572,6 +597,7 @@ export default function Montage({ active }: { active: boolean }) {
                 <Card key={sc.id} className="!p-3 space-y-2">
                   <div className="flex items-center gap-2"><span className="w-7 h-7 rounded-full bg-brand/25 text-brand-soft text-xs font-bold grid place-items-center">{i + 1}</span><span className="flex-1 text-xs text-zinc-400">~{estDur(sc, rate).toFixed(1)} s</span>
                     <label className="relative"><span className="sr-only">Estilo visual de la escena</span><select value={styleOf(sc, modeNow())} onChange={(e) => { const v = e.target.value as VisualStyle; patch(i, { visualStyle: v }); if (v === 'stock_realistic' && getSettings().footage === 'local') { setSettings({ footage: 'pixabay' }); app.toast('🎬 Stock necesita clave de Pexels/Pixabay en Ajustes'); } }} disabled={P.concept.focus === 'frutinovela'} aria-label={`Estilo visual de la escena ${i + 1}`} className="appearance-none h-9 pl-3 pr-3 rounded-full bg-brand/20 text-brand-soft text-[11px] font-bold border border-brand/40 outline-none">{VISUAL_STYLES.map((v) => <option key={v} value={v}>{STYLE_BADGE[v]}</option>)}</select></label>
+                    <label className="relative"><span className="sr-only">Tono de voz de la escena</span><select value={sc.voiceTone ?? 'auto'} onChange={(e) => patch(i, { voiceTone: e.target.value as VoiceTone })} aria-label={`Tono de voz de la escena ${i + 1}`} className="appearance-none h-9 pl-3 pr-3 rounded-full bg-white/10 text-zinc-200 text-[11px] font-bold border border-white/15 outline-none max-w-[110px]">{TONE_LIST.map((t) => <option key={t.id} value={t.id}>{TONE_SHORT[t.id]}</option>)}</select></label>
                     <button onClick={() => { setScenes((x) => x.filter((_, k) => k !== i)); app.toast('Escena eliminada'); }} className="w-11 h-11 grid place-items-center text-red-400" aria-label="Eliminar escena"><Trash2 size={17} /></button></div>
                   <div><div className="text-[10px] font-bold tracking-wider text-zinc-500 uppercase mb-1">Locución</div><textarea value={sc.text} onChange={(e) => patch(i, { text: e.target.value })} rows={3} className="w-full bg-ink-700 rounded-xl p-2.5 text-[15px] outline-none border border-white/10 focus:border-brand resize-none" aria-label="Texto de la locución" /></div>
                   <input value={sc.title} onChange={(e) => patch(i, { title: e.target.value })} placeholder="Titular en pantalla" className="w-full h-11 px-3 rounded-xl bg-ink-700 border border-white/10 outline-none focus:border-brand text-sm" aria-label="Titular en pantalla" />
@@ -609,13 +635,16 @@ export default function Montage({ active }: { active: boolean }) {
           </div>
           <Label>Voz</Label>
 
-          <div><Label>Motor de voz</Label><div className="flex gap-2 overflow-x-auto"><Pill on={engine === 'auto'} onClick={() => setEngine('auto')}>Automático</Pill><Pill on={engine === 'gemini'} onClick={() => (st.geminiKey ? setEngine('gemini') : app.toast('Pega tu clave de Gemini en Ajustes (⚙)'))}>Gemini (gratis)</Pill><Pill on={engine === 'eleven'} onClick={() => (st.elevenKey && cloudOK ? setEngine('eleven') : app.toast('Añade tu clave ElevenLabs y activa el Modo Cloud en Ajustes'))}>ElevenLabs</Pill><Pill on={engine === 'openai'} onClick={() => (st.openaiKey && cloudOK ? setEngine('openai') : app.toast('Añade tu clave OpenAI y activa el Modo Cloud en Ajustes'))}>OpenAI TTS</Pill><Pill on={engine === 'native'} onClick={() => (nativeTtsSupported() ? setEngine('native') : app.toast('La voz nativa solo existe en la app Android'))}>Android (gratis){!nativeTtsSupported() && ' ✕'}</Pill><Pill on={engine === 'none'} onClick={() => setEngine('none')}>Sin voz</Pill></div>
+          <div><Label>Motor de voz</Label><div className="flex gap-2 overflow-x-auto"><Pill on={engine === 'auto'} onClick={() => setEngine('auto')}>Automático</Pill><Pill on={engine === 'gemini'} onClick={() => (st.geminiKey ? setEngine('gemini') : app.toast('Pega tu clave de Gemini en Ajustes (⚙)'))}>Gemini (gratis)</Pill><Pill on={engine === 'eleven'} onClick={() => (st.elevenKey && cloudOK ? setEngine('eleven') : app.toast('Añade tu clave ElevenLabs y activa el Modo Cloud en Ajustes'))}>ElevenLabs</Pill><Pill on={engine === 'openai'} onClick={() => (st.openaiKey && cloudOK ? setEngine('openai') : app.toast('Añade tu clave OpenAI y activa el Modo Cloud en Ajustes'))}>OpenAI TTS</Pill>{BRIDGE_ENGINES.map((k) => <Pill key={k} on={engine === k} onClick={() => { setEngine(k); const pr = engineProblem(k); if (pr) app.toast(pr); }}>{ENGINE_PILL[k]}</Pill>)}<Pill on={engine === 'native'} onClick={() => (nativeTtsSupported() ? setEngine('native') : app.toast('La voz nativa solo existe en la app Android'))}>Android (gratis){!nativeTtsSupported() && ' ✕'}</Pill><Pill on={engine === 'none'} onClick={() => setEngine('none')}>Sin voz</Pill></div>
 </div>
           <div className={`rounded-2xl border p-3 text-sm space-y-2 ${effEngine === 'native' ? 'border-sky-500/40 bg-sky-500/10' : effEngine === 'none' ? 'border-amber-500/40 bg-amber-500/10' : 'border-emerald-500/40 bg-emerald-500/10'}`} aria-live="polite">
-            <div className="font-bold flex gap-2 items-center"><Volume2 size={16} /> {effEngine === 'native' ? 'Usando voz nativa de Android (gratuita)' : effEngine === 'none' ? 'Sin voz: el vídeo saldrá sin locución' : `Usando ${effEngine === 'gemini' ? 'Gemini TTS (expresiva, gratis con tu clave)' : effEngine === 'eleven' ? 'ElevenLabs' : 'OpenAI TTS'} (realista)`}</div>
-            {effEngine !== 'eleven' && effEngine !== 'gemini' && <p className="text-xs text-zinc-300">{effEngine === 'native' ? 'Es la voz del sistema: suena más robótica. ' : ''}Para voz expresiva gratis pega tu clave de Gemini en Ajustes (o usa ElevenLabs con el Modo Cloud).</p>}
-            {effEngine !== 'eleven' && effEngine !== 'gemini' && <Btn variant="soft" className="w-full" onClick={() => app.setSettingsOpen(true)}><Settings size={16} /> Ajustes · pegar clave de Gemini o ElevenLabs</Btn>}
+            <div className="font-bold flex gap-2 items-center"><Volume2 size={16} /> {effEngine === 'native' ? 'Usando voz nativa de Android (gratuita)' : effEngine === 'none' ? 'Sin voz: el vídeo saldrá sin locución' : `Usando ${effEngine === 'gemini' ? 'Gemini TTS (expresiva, gratis con tu clave)' : effEngine === 'eleven' ? 'ElevenLabs' : isBridgeEngine(effEngine) ? ENGINE_LABEL[effEngine] + (engineProblem(effEngine) ? ' · sin configurar: se usará un respaldo' : '') : 'OpenAI TTS'} (realista)`}</div>
+            {effEngine !== 'eleven' && effEngine !== 'gemini' && !isBridgeEngine(effEngine) && <p className="text-xs text-zinc-300">{effEngine === 'native' ? 'Es la voz del sistema: suena más robótica. ' : ''}Para voz expresiva gratis pega tu clave de Gemini en Ajustes (o usa ElevenLabs con el Modo Cloud).</p>}
+            {(isBridgeEngine(effEngine) ? !!engineProblem(effEngine) : effEngine !== 'eleven' && effEngine !== 'gemini') && <Btn variant="soft" className="w-full" onClick={() => app.setSettingsOpen(true)}><Settings size={16} /> Ajustes · pegar clave de Gemini o ElevenLabs</Btn>}
           </div>
+          <div><Label>🎭 Tono / Actuación de voz</Label><div className="flex gap-2"><select value={P.style.voiceTone ?? 'auto'} onChange={(e) => setPhase('style', { voiceTone: e.target.value as VoiceTone })} className="flex-1 min-w-0 h-12 px-3 rounded-2xl bg-ink-700 border border-white/10 outline-none text-sm" aria-label="Tono de voz">{TONE_LIST.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</select><Btn variant="soft" className="!px-3 shrink-0" aria-label="Escuchar muestra de tono" onClick={() => previewVoice(toneProfile(P.style.voiceTone, P.concept.mood).sample)} disabled={!!previewing}>{previewing === 'tono' ? <Loader2 className="animate-spin" size={17} /> : '▶️'}<span className="text-xs">Muestra</span></Btn></div>
+            <p className="text-[11px] text-zinc-500 mt-1">{(P.style.voiceTone ?? 'auto') === 'auto' ? `Auto sigue el ánimo del guion: ${TONE_SHORT[toneProfile('auto', P.concept.mood).id]}. ` : ''}Se aplica a todos los motores: instrucciones de actuación (Gemini, Qwen3), exaggeration (Chatterbox) y velocidad/tono (Kokoro, TTSOpen, Android). Puedes cambiarlo por escena en el guion.</p></div>
+          {isBridgeEngine(effEngine) && <EngineOptions engine={effEngine} tone={P.style.voiceTone ?? 'auto'} mood={P.concept.mood} />}
           {(effEngine === 'eleven' || effEngine === 'gemini') && (<div><Label>Velocidad / tono de la narración</Label><div className="grid grid-cols-2 gap-2"><Pill on={(delivery ?? 'dynamic') === 'dynamic'} onClick={() => setDelivery('dynamic')}>Narración dinámica</Pill><Pill on={delivery === 'calm'} onClick={() => setDelivery('calm')}>Pausada</Pill></div>
             <p className="text-[11px] text-zinc-500 mt-1">{delivery === 'calm' ? 'Más estable y serena (estabilidad 0,42, estilo 0,50, velocidad ~0,97×).' : 'Más expresiva y con energía (estabilidad 0,26, estilo 0,68, velocidad ~1,04×).'} {effEngine === 'gemini' ? 'En Gemini cambia la dirección de estilo del texto.' : 'Ajusta la velocidad exacta con el control de ritmo.'}</p></div>)}
           {effEngine === 'none' && engine !== 'none' && <div className="flex gap-2 text-xs text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3" role="alert"><AlertTriangle size={16} className="shrink-0 mt-0.5" /><span><b>No hay voz disponible: el vídeo saldrá sin locución.</b> Abre la app instalada en Android (voz gratuita del sistema) o añade una clave de ElevenLabs/OpenAI en Ajustes (⚙). No se usan pitidos ni sonidos sintéticos.{!hasWebAudio() && ' Además Web Audio no está disponible en este WebView.'}</span></div>}
@@ -627,7 +656,7 @@ export default function Montage({ active }: { active: boolean }) {
           {effEngine === 'openai' && (<div><Label>Voz</Label><div className="flex gap-2 overflow-x-auto">{['alloy', 'nova', 'onyx', 'shimmer', 'echo', 'fable'].map((v) => <Pill key={v} on={oaVoice === v} onClick={() => setOaVoice(v)}>{v}</Pill>)}</div></div>)}
           <Slider label="Velocidad" value={rate} min={0.7} max={1.4} step={0.05} onChange={setRate} fmt={(v) => v.toFixed(2) + '×'} />
           {effEngine === 'native' && <Slider label="Tono (pitch)" value={pitch} min={0.7} max={1.3} step={0.05} onChange={setPitch} fmt={(v) => v.toFixed(2)} />}
-          <Btn variant="ghost" className="w-full" onClick={previewVoice} disabled={previewing === 'voz'}>{previewing === 'voz' ? <Loader2 className="animate-spin" size={17} /> : <Volume2 size={17} />} Probar voz</Btn>
+          <Btn variant="ghost" className="w-full" onClick={() => previewVoice()} disabled={previewing === 'voz'}>{previewing === 'voz' ? <Loader2 className="animate-spin" size={17} /> : <Volume2 size={17} />} Probar voz</Btn>
           <div><Label>Formato</Label><div className="flex gap-2">{([['9:16', '9:16 Reels'], ['1:1', '1:1 Cuadrado'], ['16:9', '16:9 Horizontal']] as const).map(([a, l]) => <Pill key={a} on={aspect === a} onClick={() => setAspect(a)} className="flex-1">{l}</Pill>)}</div></div>
           <div><Label>Paleta de colores</Label>
             <div className="grid grid-cols-5 gap-2">
@@ -667,7 +696,7 @@ export default function Montage({ active }: { active: boolean }) {
           <div><Label>Transición entre escenas</Label><div className="flex gap-2"><Pill on={trans === 'cross'} onClick={() => setTrans('cross')} className="flex-1">Fundido encadenado</Pill><Pill on={trans === 'zoom'} onClick={() => setTrans('zoom')} className="flex-1">Zoom con desenfoque</Pill></div></div>
             </div></details>
           <Card className="space-y-1 text-sm"><div className="text-zinc-300 truncate">«{P.concept.title || idea.slice(0, 50) || 'Sin título'}»</div>
-            <div className="text-xs text-zinc-500">{scenes.length ? `${scenes.length} escenas · ~${total.toFixed(0)} s` : 'Primero analiza la idea'} · {aspect} · {modeSel === 'pix' && pixOk ? 'Clips Pixabay' : modeSel === 'other' ? ENG_LABEL[engineChain()[0]] : 'Animación ilustrada'} · {{ gemini: 'Gemini TTS', eleven: 'ElevenLabs', openai: 'OpenAI TTS', native: 'voz de Android', none: 'sin voz' }[effEngine]}</div></Card>
+            <div className="text-xs text-zinc-500">{scenes.length ? `${scenes.length} escenas · ~${total.toFixed(0)} s` : 'Primero analiza la idea'} · {aspect} · {modeSel === 'pix' && pixOk ? 'Clips Pixabay' : modeSel === 'other' ? ENG_LABEL[engineChain()[0]] : 'Animación ilustrada'} · {({ gemini: 'Gemini TTS', eleven: 'ElevenLabs', openai: 'OpenAI TTS', native: 'voz de Android', none: 'sin voz', ...ENGINE_LABEL } as Record<string, string>)[effEngine]}</div></Card>
           {voiceNote && <Note>{voiceNote}</Note>}
           <Btn variant="hot" className="w-full min-h-[60px] text-base" onClick={() => renderFinal().catch((e) => app.toast('❌ ' + String(e.message).slice(0, 90)))} disabled={prog !== null || !!busy || !scenes.length}>{prog !== null ? <Loader2 className="animate-spin" size={19} /> : <Rocket size={19} />} {result ? 'Generar de nuevo' : 'Generar vídeo'}</Btn>
           {prog !== null && <div className="space-y-2"><Progress value={prog} label={busy ?? 'Procesando…'} /><Btn variant="danger" className="w-full" onClick={() => { stopFlag.current.cancelled = true; app.toast('Cancelando…'); }}><Square size={16} /> Cancelar</Btn><p className="text-[11px] text-zinc-500 text-center">Mantén la pantalla encendida mientras se graba (~{total.toFixed(0)} s).</p></div>}

@@ -16,12 +16,16 @@ import uuid
 from pathlib import Path
 from typing import Literal, Optional
 
-from fastapi import FastAPI, HTTPException
+import base64
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 HERE = Path(__file__).resolve().parent
+import tts_engines as tts
 RENDER_JOB = HERE / "render_job.py"
 JOBS_DIR = Path(os.environ.get("JOBS_DIR", "/tmp/blender-jobs"))
 JOBS_DIR.mkdir(parents=True, exist_ok=True)
@@ -106,6 +110,14 @@ JOBS: dict[str, Job] = {}
 QUEUE: "asyncio.Queue[Job]" = asyncio.Queue()
 app = FastAPI(title="AI Video Studio · Blender Bridge", version="1.0.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"], expose_headers=["*"])
+
+
+@app.middleware("http")
+async def _token(request, call_next):  # BRIDGE_TOKEN opcional: protege todo salvo /health y preflight CORS
+    tok = os.environ.get("BRIDGE_TOKEN")
+    if tok and request.method != "OPTIONS" and request.url.path.startswith("/tts/") and request.headers.get("authorization") != f"Bearer {tok}":
+        return Response(status_code=401, content='{"detail":"Token inválido"}', media_type="application/json")
+    return await call_next(request)
 
 
 def cleanup() -> None:
@@ -237,3 +249,72 @@ async def job_cancel(job_id: str) -> dict:
         if j.proc and j.proc.returncode is None:
             j.proc.kill()
     return j.public()
+
+
+# ------------------------------------------------------------------ TTS de código abierto
+class TTSRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=4000)
+    voice: str = ""
+    speed: float = Field(1.0, ge=0.5, le=2.0)
+    tone: str = ""
+    instruction: str = ""
+    exaggeration: float = Field(0.5, ge=0.0, le=2.0)
+    cfgWeight: float = Field(0.5, ge=0.0, le=1.0)
+    referenceVoice: Optional[str] = None
+    language: str = "es"
+    sampleRate: int = 24000
+
+
+@app.get("/tts/engines")
+def tts_engines() -> dict:
+    return tts.engines_status()
+
+
+@app.get("/tts/voices")
+def tts_voices() -> dict:
+    return {"voices": sorted(p.name for p in tts.VOICES_DIR.iterdir() if p.suffix.lower() in (".wav", ".mp3", ".flac", ".ogg", ".m4a"))}
+
+
+@app.post("/tts/upload-voice")
+async def tts_upload(file: UploadFile = File(...), name: str = Form("")) -> dict:
+    ext = Path(file.filename or "voz.wav").suffix.lower()
+    if ext not in (".wav", ".mp3", ".flac", ".ogg", ".m4a"):
+        raise HTTPException(422, "Formato no soportado (usa .wav o .mp3)")
+    data = await file.read()
+    if not 1000 < len(data) < 25 * 1024 * 1024:
+        raise HTTPException(422, "Muestra de voz fuera de rango (máx. 25 MB)")
+    fn = tts.safe_name(name or file.filename or "voz") + ext
+    (tts.VOICES_DIR / fn).write_bytes(data)
+    return {"name": fn, "bytes": len(data)}
+
+
+class UploadB64(BaseModel):
+    name: str = "voz.wav"
+    dataBase64: str
+
+
+@app.post("/tts/upload-voice-b64")
+def tts_upload_b64(req: UploadB64) -> dict:  # variante JSON para el cliente Android (sin multipart)
+    ext = Path(req.name).suffix.lower() or ".wav"
+    if ext not in (".wav", ".mp3", ".flac", ".ogg", ".m4a"):
+        raise HTTPException(422, "Formato no soportado (usa .wav o .mp3)")
+    data = base64.b64decode(req.dataBase64)
+    if not 1000 < len(data) < 25 * 1024 * 1024:
+        raise HTTPException(422, "Muestra de voz fuera de rango (máx. 25 MB)")
+    fn = tts.safe_name(req.name) + ext
+    (tts.VOICES_DIR / fn).write_bytes(data)
+    return {"name": fn, "bytes": len(data)}
+
+
+@app.post("/tts/{engine}")
+async def tts_route(engine: str, req: TTSRequest) -> Response:
+    if engine not in tts.ENGINES:
+        raise HTTPException(404, f"Motor TTS desconocido: {engine}")
+    loop = asyncio.get_running_loop()
+    try:
+        wav = await loop.run_in_executor(None, lambda: tts.synthesize(engine, **req.model_dump()))
+    except tts.TTSUnavailable as e:
+        raise HTTPException(503, str(e))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(500, f"{engine}: {type(e).__name__}: {e}")
+    return Response(content=wav, media_type="audio/wav", headers={"X-TTS-Engine": engine})

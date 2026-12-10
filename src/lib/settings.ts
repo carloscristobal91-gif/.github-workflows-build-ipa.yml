@@ -24,7 +24,7 @@ export const GEMINI_VOICES = [
 ] as const;
 /** Limpia una clave pegada: quita espacios, saltos de línea, comillas y caracteres invisibles (U+200B…, BOM). */
 export const cleanKey = (v: unknown) => String(v ?? '').replace(/[\s\u200B-\u200D\u2060\uFEFF"'`]/g, '');
-const KEY_FIELDS = ['geminiKey', 'openaiKey', 'falKey', 'elevenKey', 'replicateKey', 'pexelsKey', 'pixabayKey'] as const;
+const KEY_FIELDS = ['ttsBridgeToken', 'ttsopenKey', 'geminiKey', 'openaiKey', 'falKey', 'elevenKey', 'replicateKey', 'pexelsKey', 'pixabayKey'] as const;
 
 export type FreeProvider = 'kokoro' | 'chatterbox' | 'piper' | 'fish';
 export type VoiceProvider = 'eleven' | FreeProvider | 'device';
@@ -47,6 +47,16 @@ export interface Settings {
   /** Puente Blender 3D: URL del servidor y motor de render. */
   blenderUrl: string;
   blenderEngine: 'CYCLES' | 'EEVEE';
+  /** Puente TTS (servidor Python): vacío = usa la URL del servidor Blender. */
+  ttsBridgeUrl: string;
+  ttsBridgeToken: string;
+  kokoroVoice: string;
+  qwenRef: string;
+  chatterboxRef: string;
+  /** TTSOpen directo (compatible OpenAI /v1/audio/speech); vacío = vía puente /tts/ttsopen. */
+  ttsopenUrl: string;
+  ttsopenKey: string;
+  ttsopenVoice: string;
   elevenModel: string;
   /** voice_id libre de ElevenLabs (vacío = voz premade elegida arriba). */
   elevenVoiceId: string;
@@ -70,7 +80,7 @@ export interface Settings {
 const KEY = 'avs.settings.v1';
 const DEFAULT: Settings = {
   mode: 'local', llmProvider: 'auto', geminiKey: '', openaiKey: '', falKey: '', elevenKey: '',
-  geminiModel: GEMINI_MODEL, openaiModel: 'gpt-4o-mini', elevenVoice: ELEVEN_DEFAULT, voiceProvider: 'eleven', blenderUrl: '', blenderEngine: 'EEVEE', elevenModel: 'eleven_multilingual_v2', elevenVoiceId: '', freeVoice: emptyFree(), geminiTtsModel: 'gemini-2.5-flash-preview-tts',
+  geminiModel: GEMINI_MODEL, openaiModel: 'gpt-4o-mini', elevenVoice: ELEVEN_DEFAULT, voiceProvider: 'eleven', blenderUrl: '', blenderEngine: 'EEVEE', ttsBridgeUrl: '', ttsBridgeToken: '', kokoroVoice: 'ef_dora', qwenRef: '', chatterboxRef: '', ttsopenUrl: '', ttsopenKey: '', ttsopenVoice: 'alloy', elevenModel: 'eleven_multilingual_v2', elevenVoiceId: '', freeVoice: emptyFree(), geminiTtsModel: 'gemini-2.5-flash-preview-tts',
   replicateKey: '', pexelsKey: '', pixabayKey: '', footage: 'auto', aiProvider: 'fal', aiMode: 't2v',
   falVideoModel: 'fal-ai/kling-video/v1.6/standard/text-to-video', falI2VModel: 'fal-ai/kling-video/v1.6/standard/image-to-video', falImageModel: 'fal-ai/flux/dev',
   repVideoModel: 'kwaivgi/kling-v1.6-standard', repImageModel: 'black-forest-labs/flux-schnell', grade: 'cine',
@@ -79,6 +89,7 @@ const normalize = (x: Settings): Settings => {
   const o = { ...x }; for (const k of KEY_FIELDS) o[k] = cleanKey(o[k]);
   if (!o.geminiModel || /^gemini-[12]\.\d+-flash(-lite)?(-latest)?$/.test(o.geminiModel.trim())) o.geminiModel = GEMINI_MODEL; // modelos retirados para claves nuevas
   if (!o.geminiTtsModel) o.geminiTtsModel = 'gemini-2.5-flash-preview-tts';
+  o.ttsBridgeUrl = String(o.ttsBridgeUrl || '').trim().replace(/\/+$/, ''); o.ttsopenUrl = String(o.ttsopenUrl || '').trim().replace(/\/+$/, '');
   o.blenderUrl = String(o.blenderUrl || '').trim().replace(/\/+$/, ''); if (o.blenderEngine !== 'CYCLES') o.blenderEngine = 'EEVEE';
   o.geminiModel = o.geminiModel.trim(); o.openaiModel = (o.openaiModel || 'gpt-4o-mini').trim();
   o.freeVoice = Object.fromEntries((Object.keys(emptyFree()) as FreeProvider[]).map((k) => [k, { ...emptyFree()[k], ...(o.freeVoice?.[k] ?? {}) }])) as Record<FreeProvider, FreeVoiceCfg>;
