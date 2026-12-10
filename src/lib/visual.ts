@@ -1,9 +1,9 @@
 // Catálogo de modalidades visuales, datos gráficos por escena y reparto inteligente del modo 🔀 Mixto.
 import type { MScene } from './project';
 
-export type VisualStyle = 'claude_editorial' | 'infographic' | 'characters' | 'photonovel' | 'stock_realistic' | 'frutinovela';
+export type VisualStyle = 'claude_editorial' | 'infographic' | 'characters' | 'photonovel' | 'stock_realistic' | 'frutinovela' | 'blender_3d';
 export type VisualMode = 'mixto' | VisualStyle;
-export const VISUAL_STYLES: VisualStyle[] = ['claude_editorial', 'infographic', 'characters', 'photonovel', 'stock_realistic', 'frutinovela'];
+export const VISUAL_STYLES: VisualStyle[] = ['claude_editorial', 'infographic', 'characters', 'photonovel', 'stock_realistic', 'frutinovela', 'blender_3d'];
 export const isVisualStyle = (x: unknown): x is VisualStyle => VISUAL_STYLES.includes(x as VisualStyle);
 export const isVisualMode = (x: unknown): x is VisualMode => x === 'mixto' || isVisualStyle(x);
 export const MODE_LIST: { id: VisualMode; label: string; hint: string }[] = [
@@ -14,8 +14,9 @@ export const MODE_LIST: { id: VisualMode; label: string; hint: string }[] = [
   { id: 'photonovel', label: '📰 Fotonovela', hint: 'Viñetas con cartelas y bocadillos · sin claves' },
   { id: 'stock_realistic', label: '🎬 Realista / Stock', hint: 'Vídeos de stock con rótulos editoriales · necesita clave' },
   { id: 'frutinovela', label: '🍓 Frutinovela', hint: 'Telenovela dramática de frutas · sin claves' },
+  { id: 'blender_3d', label: '🧊 Blender 3D', hint: 'Render 3D en GPU cloud · necesita tu servidor Blender' },
 ];
-export const STYLE_BADGE: Record<VisualStyle, string> = { claude_editorial: '✨ Editorial', infographic: '📊 Infografía', characters: '🎭 Personajes', photonovel: '📰 Fotonovela', stock_realistic: '🎬 Stock', frutinovela: '🍓 Frutinovela' };
+export const STYLE_BADGE: Record<VisualStyle, string> = { claude_editorial: '✨ Editorial', infographic: '📊 Infografía', characters: '🎭 Personajes', photonovel: '📰 Fotonovela', stock_realistic: '🎬 Stock', frutinovela: '🍓 Frutinovela', blender_3d: '🧊 Blender 3D' };
 
 export interface GraphicData {
   component?: 'stat' | 'flow' | 'compare' | 'quote' | 'metaphor' | 'checklist' | 'bars' | 'timeline';

@@ -23,6 +23,8 @@ import { elevenTTS, geminiTTS, llmJSON, openaiTTS, useAiStatus } from '../lib/ap
 import { castVoice, GEMINI_VOICES, ELEVEN_DEFAULT, ELEVEN_PREMADE, getSettings, hasLLMKey, llmProviderNow, premadeVoiceOr, useSettings } from '../lib/settings';
 import { lastRecording, runFor, startRecording } from '../lib/recorder';
 import { registerAgent } from '../lib/agents';
+import BlenderBridge from '../components/BlenderBridge';
+import { buildJob, drawSpeech, exportBlenderPackage, jobSig, renderOnBlender } from '../lib/blender';
 import ProductionPanel, { HeaderExport, ScenePrompt } from '../components/ProductionPanel';
 import { PHASES, acceptStale, addSuggestion, getProject, isStale, lockReason, markDone, resetProject, setCur, setPhase, useP, useProject, userContext, type MScene, type Focus, type PhaseId as PId } from '../lib/project';
 import SuggestPanel from '../components/SuggestPanel';
@@ -153,7 +155,7 @@ export default function Montage({ active }: { active: boolean }) {
     if (i + 1 < sc.length && lt > d - TR - 0.4) play(vis[i + 1], true);
     const one = (k: number, ltk: number, o: { zoomMul: number; blur: number; alpha: number }) => {
       const v = vis[k];
-      if (v) { const kb = kenBurns(k, ltk / durs[k]); drawCover(g, w, h, v.el, v.w || (v.el as any).videoWidth, v.h || (v.el as any).videoHeight, kb.zoom * o.zoomMul, kb.px, kb.py, o.alpha, o.blur ? `blur(${o.blur.toFixed(1)}px)` : '', grade); }
+      if (v) { const kb = sty(k) === 'blender_3d' ? { zoom: 1, px: 0, py: 0 } : kenBurns(k, ltk / durs[k]); drawCover(g, w, h, v.el, v.w || (v.el as any).videoWidth, v.h || (v.el as any).videoHeight, kb.zoom * o.zoomMul, kb.px, kb.py, o.alpha, o.blur ? `blur(${o.blur.toFixed(1)}px)` : '', grade); }
       else { g.save(); g.globalAlpha = o.alpha; fallbackFrame(g, k, ltk, durs[k]); g.restore(); }
     };
     g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
@@ -164,6 +166,7 @@ export default function Montage({ active }: { active: boolean }) {
     else one(i, lt, { zoomMul: 1, blur: 0, alpha: 1 });
     if (vis[i]) finish(g, w, h, grade, frameNo.current);
     const s = sc[i]; const vsi = sty(i), edTh = editorialTheme(getProject().concept.mood, getProject().concept.focus);
+    if (vis[i] && vsi === 'blender_3d') { const sb = s.dialogue?.a || s.speechBubble; if (sb) drawSpeech(g, w, h, sb, lt); }
     if (vis[i] && vsi === 'stock_realistic') drawLowerThird(g, w, h, lt, d, s.title || s.text.split(/\s+/).slice(0, 5).join(' '), s.sub || '', edTh, i, sc.length);
     if (S.current.captions && s.text && !(i > 0 && lt < 0.15)) { const vd = pipe.current.clips?.[i]?.duration; const c = captionAt(sanitizeNarration(s.text), lt, d, 0.25, vd); if (c) { const ed = (vsi === 'claude_editorial' || vsi === 'infographic' || (vsi === 'stock_realistic' && !vis[i])); popCaption(g, w, h, c.words, c.active, c.pop, 0.74, '#FACC15', ed ? { bg: edTh.dark ? 'rgba(15,17,23,0.88)' : 'rgba(245,242,235,0.95)', ink: edTh.ink, acc: edTh.acc, accInk: edTh.dark ? '#0F1117' : '#fff' } : undefined); } }
     { const pj = getProject().concept; const op = (pj.options ?? []).filter((x) => x.trim()); if (pj.interactive && op.length >= 2 && i === sc.length - 1) drawPollCard(g, w, h, lt, d, op, curPal().acc); }
@@ -215,6 +218,11 @@ export default function Montage({ active }: { active: boolean }) {
     setBusy('analizando');
     try { const r = await llmJSON('Eres guionista de Reels interactivos. Devuelve SOLO JSON {"options":["…","…","…"]} con 2 o 3 opciones MUY breves (máx. 6 palabras, en español) para que la audiencia vote en comentarios qué pasa después. Deben ser contextuales al tema y claramente distintas entre sí.', `Tema: ${base}\nEnfoque: ${c.focus}\nResumen previo: ${c.summary || '-'}`, { temperature: 0.9 }); const a = (r.options ?? []).map((x: any) => String(x).slice(0, 60)).filter(Boolean).slice(0, 3); if (a.length < 2) throw new Error('sin opciones'); setOptions([...a, '', ''].slice(0, 3)); }
     catch (e: any) { setOptions(off.concat([''])); app.toast('IA no disponible: opciones sugeridas offline'); logAdd('warn', 'montage', 'Sugerir opciones: ' + (e?.message ?? e)); } finally { setBusy(null); }
+  };
+  const exportPkg = async () => {
+    const sc = S.current.scenes, idx = sc.map((_, k) => k).filter((k) => sty(k) === 'blender_3d'); if (!idx.length) return app.toast('Ninguna escena usa 🧊 Blender 3D');
+    const durs = sc.map((x, k) => pipe.current.durs?.[k] ?? estDur(x, S.current.rate)); const r = await exportBlenderPackage(buildJob(getProject(), sc, durs, idx), getProject().concept.title || S.current.idea.slice(0, 30));
+    app.toast(r === 'fail' ? '❌ No se pudo exportar el paquete' : r === 'saved' ? '⬇️ Paquete descargado: job.json + render_job.py' : '📦 Paquete listo para Blender');
   };
   const chooseMode = (m: VisualMode) => {
     const fr = m === 'frutinovela'; if (fr) setPhase('concept', { focus: 'frutinovela' }, false); else if (getProject().concept.focus === 'frutinovela') setPhase('concept', { focus: 'auto' }, false);
@@ -362,6 +370,18 @@ export default function Montage({ active }: { active: boolean }) {
     setPh('render', { state: 'run', err: undefined, engine: 'Canvas + MediaRecorder', detail: 'cargando clips…' }); rendering.current = true; stopFlag.current = { cancelled: false }; app.play(null); app.setBusy('montage', true); setProg(0.5);
     const vis: (Visual | null)[] = []; const timers: number[] = []; let mix: ReturnType<typeof buildMix> | null = null;
     try {
+      { // 🧊 Blender 3D: duraciones ya decodificadas con decodeAudioData → trabajo en el servidor GPU → clips .mp4
+        const eng0 = getSettings().blenderEngine, idx = sc.map((_, k) => k).filter((k) => sty(k) === 'blender_3d' && !userClips.current.has(sc[k].id));
+        if (idx.length) {
+          const job = buildJob(getProject(), sc, durs, idx, eng0), sigs = new Map(job.scenes.map((x) => [x.index, jobSig(x, eng0)])); const todo = job.scenes.filter((x) => pipe.current.blobs[sc[x.index].id]?.engine !== 'Blender 3D|' + sigs.get(x.index));
+          if (todo.length) {
+            setPh('render', { engine: 'Blender 3D (' + eng0 + ' · GPU cloud)', detail: 'enviando storyboard…' }); logAdd('info', 'render', `Blender 3D: ${todo.length} escenas con duraciones de audio ${todo.map((x) => x.durationSeconds.toFixed(2) + ' s').join(', ')}`, 'Blender');
+            const got = await renderOnBlender({ ...job, scenes: todo }, { onProgress: (p, m) => { setProg(0.5 + p * 0.0008); setPh('render', { detail: m }); }, cancelled: () => stopFlag.current.cancelled });
+            for (const x of todo) { const id = sc[x.index].id; pipe.current.blobs[id] = { blob: got[x.index], engine: 'Blender 3D|' + sigs.get(x.index), kind: 'video', via: 'local' }; }
+          } else logAdd('info', 'render', 'Blender 3D: clips ya renderizados (reutilizados)', 'Blender');
+          setPh('render', { engine: 'Canvas + MediaRecorder', detail: 'componiendo audio, subtítulos y música…' });
+        }
+      }
       for (const s of sc) { const uc = userClips.current.get(s.id); const b = uc ? { blob: uc.blob, engine: 'Clip propio', kind: uc.kind } : pipe.current.blobs[s.id]; vis.push(b ? await loadVisual(b.blob, b.engine, b.kind) : null); }
       const vc: VoiceClip[] = clips.map((b, i) => (b ? { buffer: b, at: starts[i] + 0.25 } : null)).filter(Boolean) as VoiceClip[];
       const theme = music ? null : themeNow(); let blob: Blob, mimeOut = 'video/mp4', outSecs = total;
@@ -566,6 +586,7 @@ export default function Montage({ active }: { active: boolean }) {
               ))}
               <Btn variant="ghost" className="w-full" onClick={() => setScenes((x) => [...x, { id: Math.random().toString(36).slice(2), cat: 'text', text: 'Nueva escena', title: 'Título', sub: '' }])}><Plus size={17} /> Añadir escena</Btn>
             </div>
+            {(modeNow() === 'blender_3d' || scenes.some((_, k) => sty(k) === 'blender_3d')) && <Card className="!p-3 space-y-2"><BlenderBridge onExport={exportPkg} />{!st.blenderUrl && <p className="text-[11px] text-amber-300">Sin URL de servidor: el render fallará. Pega la URL arriba, o usa «Exportar paquete» para renderizar tú en Blender.</p>}</Card>}
             <ProductionPanel scenes={scenes} />
             {fruitBadge}
             <SuggestPanel phase="script" disabled={!scenes.length} />

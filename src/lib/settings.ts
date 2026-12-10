@@ -44,6 +44,9 @@ export interface Settings {
   elevenVoice: string;
   /** Motor de voz de «Locución» (independiente del motor del vídeo). */
   voiceProvider: VoiceProvider;
+  /** Puente Blender 3D: URL del servidor y motor de render. */
+  blenderUrl: string;
+  blenderEngine: 'CYCLES' | 'EEVEE';
   elevenModel: string;
   /** voice_id libre de ElevenLabs (vacío = voz premade elegida arriba). */
   elevenVoiceId: string;
@@ -67,7 +70,7 @@ export interface Settings {
 const KEY = 'avs.settings.v1';
 const DEFAULT: Settings = {
   mode: 'local', llmProvider: 'auto', geminiKey: '', openaiKey: '', falKey: '', elevenKey: '',
-  geminiModel: GEMINI_MODEL, openaiModel: 'gpt-4o-mini', elevenVoice: ELEVEN_DEFAULT, voiceProvider: 'eleven', elevenModel: 'eleven_multilingual_v2', elevenVoiceId: '', freeVoice: emptyFree(), geminiTtsModel: 'gemini-2.5-flash-preview-tts',
+  geminiModel: GEMINI_MODEL, openaiModel: 'gpt-4o-mini', elevenVoice: ELEVEN_DEFAULT, voiceProvider: 'eleven', blenderUrl: '', blenderEngine: 'EEVEE', elevenModel: 'eleven_multilingual_v2', elevenVoiceId: '', freeVoice: emptyFree(), geminiTtsModel: 'gemini-2.5-flash-preview-tts',
   replicateKey: '', pexelsKey: '', pixabayKey: '', footage: 'auto', aiProvider: 'fal', aiMode: 't2v',
   falVideoModel: 'fal-ai/kling-video/v1.6/standard/text-to-video', falI2VModel: 'fal-ai/kling-video/v1.6/standard/image-to-video', falImageModel: 'fal-ai/flux/dev',
   repVideoModel: 'kwaivgi/kling-v1.6-standard', repImageModel: 'black-forest-labs/flux-schnell', grade: 'cine',
@@ -76,6 +79,7 @@ const normalize = (x: Settings): Settings => {
   const o = { ...x }; for (const k of KEY_FIELDS) o[k] = cleanKey(o[k]);
   if (!o.geminiModel || /^gemini-[12]\.\d+-flash(-lite)?(-latest)?$/.test(o.geminiModel.trim())) o.geminiModel = GEMINI_MODEL; // modelos retirados para claves nuevas
   if (!o.geminiTtsModel) o.geminiTtsModel = 'gemini-2.5-flash-preview-tts';
+  o.blenderUrl = String(o.blenderUrl || '').trim().replace(/\/+$/, ''); if (o.blenderEngine !== 'CYCLES') o.blenderEngine = 'EEVEE';
   o.geminiModel = o.geminiModel.trim(); o.openaiModel = (o.openaiModel || 'gpt-4o-mini').trim();
   o.freeVoice = Object.fromEntries((Object.keys(emptyFree()) as FreeProvider[]).map((k) => [k, { ...emptyFree()[k], ...(o.freeVoice?.[k] ?? {}) }])) as Record<FreeProvider, FreeVoiceCfg>;
   return o;
