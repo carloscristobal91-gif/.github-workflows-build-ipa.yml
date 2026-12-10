@@ -1,4 +1,6 @@
 // Dirección de cine para TODOS los modos: ritmo (6–8 escenas cortas), planos variados, movimientos de cámara, entradas, objetos clave y plan de efectos de sonido.
+import { explainerFor } from './explainer';
+import { stickerTimes } from '../renderers/explainerMotionRenderer';
 import type { MScene } from './project';
 import { BACKDROPS, inferBackdrop, isBackdrop, type BackdropType } from './backdrops';
 import { drawKeyProp, isKeyProp, type KeyProp } from './keyprops';
@@ -91,10 +93,11 @@ export const enterDx = (t: number, side: 'left' | 'right' | 'none', w: number) =
 /** Pequeño rebote de pasos mientras entra. */
 export const enterBob = (t: number, side: 'left' | 'right' | 'none', h: number) => (side === 'none' || t > 0.8 ? 0 : -Math.abs(Math.sin(t * 16)) * h * 0.012);
 
-export interface SfxEvent { at: number; kind: 'whoosh' | 'thunder' | 'lock' | 'sting' }
+export interface SfxEvent { at: number; kind: 'whoosh' | 'thunder' | 'lock' | 'sting' | 'pop' }
 /** Plan de efectos de sonido: whoosh en cada corte y golpes dramáticos sincronizados con el inicio de cada escena. */
-export function sfxPlan(sc: MScene[], starts: number[]): SfxEvent[] {
-  const ev: SfxEvent[] = []; sc.forEach((x, i) => { const a = starts[i] ?? 0; if (i > 0) ev.push({ at: Math.max(0, a - 0.14), kind: 'whoosh' }); if (x.sfx === 'thunder') ev.push({ at: a + 0.04, kind: 'thunder' }); else if (x.sfx === 'lock') ev.push({ at: a + 0.58, kind: 'lock' }); else if (x.sfx === 'sting') ev.push({ at: a + 0.04, kind: 'sting' }); });
+export function sfxPlan(sc: MScene[], starts: number[], voiceDurs: (number | undefined)[] = []): SfxEvent[] {
+  const ev: SfxEvent[] = []; sc.forEach((x, i) => { const a = starts[i] ?? 0; if (i > 0) ev.push({ at: Math.max(0, a - 0.14), kind: 'whoosh' });
+    /* pop de cada pegatina, sincronizado con su palabra */ if (x.visualStyle === 'explainer_viral') { const e = explainerFor(x, i, sc.length, voiceDurs[i]); const d = (starts[i + 1] ?? a + 6) - a; if (i > 0) ev.push({ at: a + 0.03, kind: 'pop' }); stickerTimes(e.text, e.stickerWords, d, voiceDurs[i]).forEach((st) => ev.push({ at: a + st, kind: 'pop' })); } if (x.sfx === 'thunder') ev.push({ at: a + 0.04, kind: 'thunder' }); else if (x.sfx === 'lock') ev.push({ at: a + 0.58, kind: 'lock' }); else if (x.sfx === 'sting') ev.push({ at: a + 0.04, kind: 'sting' }); });
   return ev;
 }
 

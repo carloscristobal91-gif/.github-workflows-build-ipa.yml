@@ -47,3 +47,6 @@ Ajustes → Motores de Voz → *VoiceStudio (Servidor Local / Docker)*: URL (`ht
 Kokoro corre 100 % en el WebView con `kokoro-js` (ONNX Runtime Web / WASM, `q8`). El modelo (~90 MB) se descarga la primera vez desde Hugging Face y queda en CacheStorage; el runtime WASM va empaquetado (`public/ort/`, copiado por `scripts/build-static.mjs`). kokoro-js solo fonemiza inglés, así que el español usa `lib/esPhonemes.ts` (reglas propias) + `generate_from_ids()`. El servidor Kokoro externo solo se usa si rellenas «Servidor Kokoro propio».
 
 **v12:** Kokoro corre en un Web Worker (`lib/kokoro.worker.ts`): descarga, compilación WASM e inferencia fuera del hilo de la UI. Con 25 s sin avance (60 s en la compilación) se aborta y se usa Gemini / voz de Android. La vista previa a 60 fps se pausa durante la inicialización (`lib/busy.ts`). Se mantiene `q8` (92 MB): `q4` pesa 305 MB.
+
+### ⚡ Explicativo Viral (v13)
+Modo visual `explainer_viral` (`renderers/explainerMotionRenderer.ts`, `lib/explainer.ts`): pegatinas neo-brutalistas, mundos (`dark_spotlight`/`yellow_pop`/`offwhite_grid`), props vectoriales (tarjetas que se reordenan, podio, lupa, camino, antes/ahora), mascota, whip-wipe de 180 ms, karaoke palabra a palabra y SFX `pop`. Tipografías (Montserrat 900, Anton, Plus Jakarta Sans 800) empaquetadas con `@fontsource`. «Montar Reel con IA» lo activa por defecto.

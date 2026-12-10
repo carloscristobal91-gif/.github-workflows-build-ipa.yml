@@ -146,7 +146,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       if (o.reel) {
         const { importReelToStudio } = await import("@/features/video-studio/bridge");
-        const r = importReelToStudio(o.reel, brandRef.current, { visualMode: "mixto" });
+        const r = importReelToStudio(o.reel, brandRef.current, { visualMode: "explainer_viral" });
         toast(`Reel montado: ${r.scenes} escenas · ~${r.seconds} s${r.removedWords.length ? ` · quité ${r.removedWords.length} palabra(s) prohibida(s)` : ""}`, "ok");
       }
       setStudio((st) => ({ mounted: true, open: true, nonce: st.nonce + 1, attach: o.attach ?? null, review: o.reviewVideoId ?? null }));

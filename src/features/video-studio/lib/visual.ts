@@ -1,13 +1,14 @@
 // Catálogo de modalidades visuales, datos gráficos por escena y reparto inteligente del modo 🔀 Mixto.
 import type { MScene } from './project';
 
-export type VisualStyle = 'claude_editorial' | 'infographic' | 'characters' | 'photonovel' | 'stock_realistic' | 'frutinovela' | 'blender_3d';
+export type VisualStyle = 'claude_editorial' | 'infographic' | 'characters' | 'photonovel' | 'stock_realistic' | 'frutinovela' | 'blender_3d' | 'explainer_viral';
 export type VisualMode = 'mixto' | VisualStyle;
-export const VISUAL_STYLES: VisualStyle[] = ['claude_editorial', 'infographic', 'characters', 'photonovel', 'stock_realistic', 'frutinovela', 'blender_3d'];
+export const VISUAL_STYLES: VisualStyle[] = ['claude_editorial', 'infographic', 'characters', 'photonovel', 'stock_realistic', 'frutinovela', 'blender_3d', 'explainer_viral'];
 export const isVisualStyle = (x: unknown): x is VisualStyle => VISUAL_STYLES.includes(x as VisualStyle);
 export const isVisualMode = (x: unknown): x is VisualMode => x === 'mixto' || isVisualStyle(x);
 export const MODE_LIST: { id: VisualMode; label: string; hint: string }[] = [
   { id: 'mixto', label: '🔀 Mixto (Híbrido inteligente)', hint: 'Mezcla estilos complementarios entre escenas · sin claves' },
+  { id: 'explainer_viral', label: '⚡ Explicativo Viral (Estilo Que.Cambia)', hint: 'Pegatinas neo-brutalistas, tarjetas que se reordenan y mascota · sin claves' },
   { id: 'claude_editorial', label: '✨ Claude Editorial (Motion Graphics)', hint: 'Estética viral de Reels hecha con Claude · sin claves' },
   { id: 'infographic', label: '📊 Infografía & Diagramas', hint: 'Pasos, comparativas, barras y líneas de tiempo · sin claves' },
   { id: 'characters', label: '🎭 Personajes Animados', hint: 'Personajes con entornos y cámara · sin claves' },
@@ -16,7 +17,7 @@ export const MODE_LIST: { id: VisualMode; label: string; hint: string }[] = [
   { id: 'frutinovela', label: '🍓 Frutinovela', hint: 'Telenovela dramática de frutas · sin claves' },
   { id: 'blender_3d', label: '🧊 Blender 3D', hint: 'Render 3D en GPU cloud · necesita tu servidor Blender' },
 ];
-export const STYLE_BADGE: Record<VisualStyle, string> = { claude_editorial: '✨ Editorial', infographic: '📊 Infografía', characters: '🎭 Personajes', photonovel: '📰 Fotonovela', stock_realistic: '🎬 Stock', frutinovela: '🍓 Frutinovela', blender_3d: '🧊 Blender 3D' };
+export const STYLE_BADGE: Record<VisualStyle, string> = { claude_editorial: '✨ Editorial', infographic: '📊 Infografía', characters: '🎭 Personajes', photonovel: '📰 Fotonovela', stock_realistic: '🎬 Stock', frutinovela: '🍓 Frutinovela', blender_3d: '🧊 Blender 3D', explainer_viral: '⚡ Explicativo' };
 
 export interface GraphicData {
   component?: 'stat' | 'flow' | 'compare' | 'quote' | 'metaphor' | 'checklist' | 'bars' | 'timeline';

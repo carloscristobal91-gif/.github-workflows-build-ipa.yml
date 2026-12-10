@@ -99,7 +99,7 @@ export function previewTheme(theme: MusicTheme, secs = 3, vol = 0.22): () => voi
 }
 
 // ---------------------------------------------------------------- Efectos de sonido cinematográficos (sintetizados; mismo resultado en vivo y offline)
-export type SfxKind = 'whoosh' | 'thunder' | 'lock' | 'sting';
+export type SfxKind = 'whoosh' | 'thunder' | 'lock' | 'sting' | 'pop';
 export interface SfxEv { at: number; kind: SfxKind }
 /** Programa efectos sutiles (whoosh de transición, trueno suave, click metálico de cerrojo, sting dramático) a partir de t0. `theme` ajusta el sting. */
 export function scheduleSfx(c: BaseAudioContext, dest: AudioNode, events: SfxEv[], theme: MusicTheme | null, vol = 1, t0 = 0) {
@@ -109,7 +109,8 @@ export function scheduleSfx(c: BaseAudioContext, dest: AudioNode, events: SfxEv[
   const osc = (t: number, type: OscillatorType, f0: number, f1: number, dur: number, v: number, a = 0.005, lp = 0) => { const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); let node: AudioNode = o; if (lp) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; o.connect(f); node = f; } node.connect(g); g.connect(out); o.start(t); o.stop(t + dur + 0.05); };
   for (const e of events) {
     const t = t0 + e.at;
-    if (e.kind === 'whoosh') { noise(t, 0.42, 'bandpass', 500, 3800, 0.6, 0.14, 1.2); noise(t + 0.2, 0.3, 'bandpass', 3800, 700, 0.25, 0.02, 1.0); }
+    if (e.kind === 'pop') { osc(t, 'sine', 420, 980, 0.07, 0.5, 0.002); osc(t + 0.012, 'triangle', 1250, 760, 0.05, 0.18, 0.002); noise(t, 0.03, 'bandpass', 2600, 2600, 0.22, 0.002, 1.2); }
+    else if (e.kind === 'whoosh') { noise(t, 0.42, 'bandpass', 500, 3800, 0.6, 0.14, 1.2); noise(t + 0.2, 0.3, 'bandpass', 3800, 700, 0.25, 0.02, 1.0); }
     else if (e.kind === 'thunder') { noise(t, 2.1, 'lowpass', 260, 50, 0.9, 0.08, 0.6); noise(t + 0.35, 1.4, 'lowpass', 180, 45, 0.55, 0.1, 0.6); osc(t, 'sine', 62, 30, 1.8, 0.5, 0.05); }
     else if (e.kind === 'lock') { noise(t, 0.035, 'highpass', 4200, 4200, 0.6, 0.002, 0.7); osc(t, 'square', 2300, 1500, 0.05, 0.12, 0.002, 4000); osc(t + 0.01, 'sine', 140, 70, 0.14, 0.35, 0.003); noise(t + 0.13, 0.04, 'highpass', 3200, 3200, 0.5, 0.002, 0.7); osc(t + 0.13, 'square', 1700, 1000, 0.06, 0.1, 0.002, 3500); osc(t + 0.14, 'sine', 100, 55, 0.2, 0.4, 0.003); }
     else {

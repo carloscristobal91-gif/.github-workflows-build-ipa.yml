@@ -1,5 +1,6 @@
 // Puente IG Agent Studio → Estudio de Vídeo: convierte el guion de un Reel (Hook 0-3 s, desarrollo, texto en pantalla, beat sheet,
 // segundos objetivo) y la Memoria de Marca persistente en un proyecto del storyboard de Montage, listo para previsualizar o renderizar.
+import { withExplainer } from './lib/explainer';
 import { addSuggestion, emptyProject, markDone, replaceProject, type MScene } from './lib/project';
 import { planCinema } from './lib/cinema';
 import { applyMode, type VisualMode } from './lib/visual';
@@ -72,8 +73,8 @@ export function importReelToStudio(reel: ReelImport, brand: BrandMemory | null, 
     const isLast = i === lines.length - 1 && /cta/i.test(l.sub);
     return { id: rid(), cat: i === 0 ? 'intro' : isLast ? 'cta' : 'text', art, cstyle: styleFor(`${topic} ${l.voice}`), text: l.voice, title: l.title, sub: l.sub, kw: l.visual || l.title, ...(l.visual ? { visual: l.visual } : {}) } as MScene;
   });
-  const mode: VisualMode = opts.visualMode ?? 'mixto';
-  const planned = applyMode(planCinema(scenes, { mood, focus: 'auto' }), mode, 'auto');
+  const mode: VisualMode = opts.visualMode ?? 'explainer_viral'; // «Montar Reel con IA» estructura cada escena en el estilo Explicativo Viral
+  const planned0 = applyMode(planCinema(scenes, { mood, focus: 'auto' }), mode, 'auto'); const planned = mode === 'explainer_viral' ? withExplainer(planned0) : planned0;
 
   const totalWords = planned.reduce((a, s) => a + words(s.text), 0);
   const stated = lines.reduce((a, l) => a + (l.sec ?? 0), 0);
