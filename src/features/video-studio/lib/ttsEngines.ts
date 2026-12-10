@@ -3,19 +3,20 @@ import { ApiError, httpKind } from './log';
 import { getSettings } from './settings';
 import { http } from './blender';
 import { toneProfile, type VoiceTone } from './tones';
+import { vsProblem, vsReady, vsSynth } from './voicestudio';
 
-export type BridgeEngine = 'kokoro' | 'qwen3' | 'chatterbox' | 'ttsopen';
-export const BRIDGE_ENGINES: BridgeEngine[] = ['kokoro', 'qwen3', 'chatterbox', 'ttsopen'];
+export type BridgeEngine = 'kokoro' | 'qwen3' | 'chatterbox' | 'ttsopen' | 'voicestudio';
+export const BRIDGE_ENGINES: BridgeEngine[] = ['kokoro', 'qwen3', 'chatterbox', 'ttsopen', 'voicestudio'];
 export const isBridgeEngine = (x: unknown): x is BridgeEngine => BRIDGE_ENGINES.includes(x as BridgeEngine);
-export const ENGINE_LABEL: Record<BridgeEngine, string> = { kokoro: 'Kokoro TTS', qwen3: 'Qwen3-TTS', chatterbox: 'Chatterbox (Resemble AI)', ttsopen: 'TTSOpen' };
-export const ENGINE_PILL: Record<BridgeEngine, string> = { kokoro: 'Kokoro TTS (Ilimitado)', qwen3: 'Qwen3-TTS (Clonación)', chatterbox: 'Chatterbox (Expresivo)', ttsopen: 'TTSOpen (Gratis)' };
+export const ENGINE_LABEL: Record<BridgeEngine, string> = { kokoro: 'Kokoro TTS', qwen3: 'Qwen3-TTS', chatterbox: 'Chatterbox (Resemble AI)', ttsopen: 'TTSOpen', voicestudio: 'VoiceStudio' };
+export const ENGINE_PILL: Record<BridgeEngine, string> = { kokoro: 'Kokoro TTS (Ilimitado)', qwen3: 'Qwen3-TTS (Clonación)', chatterbox: 'Chatterbox (Expresivo)', ttsopen: 'TTSOpen (Gratis)', voicestudio: '🎙️ VoiceStudio (Local / Clonación)' };
 export const KOKORO_VOICES = [{ id: 'ef_dora', name: 'Dora · mujer (español)' }, { id: 'em_alex', name: 'Alex · hombre (español)' }, { id: 'em_santa', name: 'Santa · hombre grave (español)' }];
 export const TTSOPEN_VOICES = ['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer'];
 
 export const bridgeBase = () => { const s = getSettings(); return (s.ttsBridgeUrl || s.blenderUrl || '').trim().replace(/\/+$/, ''); };
 const auth = () => { const t = getSettings().ttsBridgeToken; return t ? { Authorization: `Bearer ${t}` } : undefined; };
-export const engineReady = (e: BridgeEngine) => (e === 'ttsopen' ? !!(getSettings().ttsopenUrl || bridgeBase()) : !!bridgeBase());
-export const engineProblem = (e: BridgeEngine) => (engineReady(e) ? '' : e === 'ttsopen' ? 'TTSOpen sin endpoint: pega su URL (compatible OpenAI) o la URL del puente en Ajustes → Motores de Voz' : `${ENGINE_LABEL[e]} necesita la URL del puente TTS en Ajustes → Motores de Voz`);
+export const engineReady = (e: BridgeEngine) => (e === 'voicestudio' ? vsReady() : e === 'ttsopen' ? !!(getSettings().ttsopenUrl || bridgeBase()) : !!bridgeBase());
+export const engineProblem = (e: BridgeEngine) => (e === 'voicestudio' ? vsProblem() : engineReady(e) ? '' : e === 'ttsopen' ? 'TTSOpen sin endpoint: pega su URL (compatible OpenAI) o la URL del puente en Ajustes → Motores de Voz' : `${ENGINE_LABEL[e]} necesita la URL del puente TTS en Ajustes → Motores de Voz`);
 const err = (status: number, what: string, detail?: any) => new ApiError(httpKind(status), `${what}: HTTP ${status}${detail ? ' · ' + (typeof detail === 'string' ? detail : JSON.stringify(detail)).slice(0, 160) : ''}`, status, what);
 
 export interface BridgeCheck { ok: boolean; msg: string; engines?: Record<string, any> }
@@ -36,6 +37,7 @@ export async function uploadVoice(f: File): Promise<string> {
 export interface BridgeAudio { blob: Blob; pitch: number }
 /** Sintetiza con el motor elegido. `pitch` ≠ 1 debe aplicarse después con applyPitch() (Kokoro/TTSOpen); la velocidad ya viene compensada. */
 export async function bridgeSynth(eng: BridgeEngine, text: string, o: { tone?: VoiceTone; mood?: string; rate?: number; lang?: string }): Promise<BridgeAudio> {
+  if (eng === 'voicestudio') return { blob: await vsSynth(text, toneProfile(o.tone, o.mood), { rate: o.rate, lang: o.lang }), pitch: 1 }; // VoiceStudio aplica velocidad/estilo en el servidor: sin pitch posterior
   const s = getSettings(); const prof = toneProfile(o.tone, o.mood); const rate = (o.rate ?? 1) * prof.speed; const prosody = eng === 'kokoro' || eng === 'ttsopen'; const pitch = prosody ? prof.pitch : 1; const speed = Math.max(0.5, Math.min(2, rate / pitch));
   if (eng === 'ttsopen' && s.ttsopenUrl) { // endpoint directo compatible OpenAI
     const base = s.ttsopenUrl; const url = /\/audio\/speech/.test(base) ? base : base + (/\/v1$/.test(base) ? '' : '/v1') + '/audio/speech';

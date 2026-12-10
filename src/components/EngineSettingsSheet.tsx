@@ -7,6 +7,8 @@ import { getActiveAIConfig, saveActiveAIConfig } from "@/lib/aiConfig";
 import { diag } from "@/lib/diag";
 import { callLLM } from "@/lib/ai/providers";
 import { useApp } from "./AppContext";
+import { getSettings as getStudioSettings, setSettings as setStudioSettings } from "@/features/video-studio/lib/settings";
+import { checkVoiceStudio, uploadVoiceStudioSample } from "@/features/video-studio/lib/voicestudio";
 import { Badge, Button, Chip, Field, Input, Sheet } from "./ui";
 
 const MODES: { id: EngineMode; label: string; desc: string }[] = [
@@ -27,6 +29,8 @@ export default function EngineSettingsSheet({ open, onClose }: { open: boolean; 
   const [customSel, setCustomSel] = useState(false);
   const isCustom = f.provider === "gemini" && (customSel || (!!f.model && f.geminiModels.length > 0 && !f.geminiModels.some((m) => m.id === f.model)));
 
+  const [vs, setVs] = useState(() => ({ url: getStudioSettings().voicestudioUrl, key: getStudioSettings().voicestudioKey })); const [vsMsg, setVsMsg] = useState(""); const [vsBusy, setVsBusy] = useState(false);
+  const vsSet = (p: Partial<typeof vs>) => { const n = { ...vs, ...p }; setVs(n); setStudioSettings({ voicestudioUrl: n.url, voicestudioKey: n.key }); };
   const save = async () => { await updateSettings({ ...f, serverUrl: f.serverUrl.trim() }); toast("Motor IA guardado"); onClose(); };
 
   const test = async () => {
@@ -117,6 +121,15 @@ export default function EngineSettingsSheet({ open, onClose }: { open: boolean; 
           <div className="flex gap-2">{(["EEVEE", "CYCLES"] as const).map((eng) => <Chip key={eng} active={f.blenderEngine === eng} onClick={() => setF({ ...f, blenderEngine: eng })}>{eng === "EEVEE" ? "EEVEE (rápido)" : "CYCLES (calidad)"}</Chip>)}</div>
           <Field label="Puente TTS (URL)" hint="Kokoro · Qwen3-TTS · Chatterbox · TTSOpen; vacío = usa el de Blender"><Input type="url" inputMode="url" autoCapitalize="none" spellCheck={false} value={f.ttsBridgeUrl} onChange={(e) => setF({ ...f, ttsBridgeUrl: e.target.value })} placeholder="https://mi-tts.example.com" /></Field>
           <Field label="Token del puente"><Input type={show ? "text" : "password"} autoComplete="off" autoCapitalize="none" spellCheck={false} value={f.ttsBridgeToken} onChange={(e) => setF({ ...f, ttsBridgeToken: e.target.value })} placeholder="opcional" /></Field>
+        </div>
+
+        <div className="space-y-3 rounded-2xl border border-ink-600 bg-ink-800/60 p-3">
+          <div className="text-sm font-bold">🎙️ VoiceStudio (Servidor Local / Docker)</div>
+          <Field label="URL del servidor VoiceStudio" hint="puerto 3900 · o proxy de GPU en la nube"><Input type="url" inputMode="url" autoCapitalize="none" spellCheck={false} value={vs.url} onChange={(e) => vsSet({ url: e.target.value })} placeholder="http://192.168.1.50:3900" /></Field>
+          <Field label="PIN / API key" hint="obligatorio fuera de localhost"><Input type={show ? "text" : "password"} autoComplete="off" autoCapitalize="none" spellCheck={false} value={vs.key} onChange={(e) => vsSet({ key: e.target.value })} placeholder="opcional" /></Field>
+          <Button variant="ghost" disabled={vsBusy || !vs.url.trim()} onClick={async () => { setVsBusy(true); setVsMsg(""); const r = await checkVoiceStudio(); setVsMsg((r.ok ? "🟢 " : "🔴 ") + r.msg); setVsBusy(false); }}>🔌 Probar conexión y sincronizar voces</Button>
+          <label className="block"><span className="text-xs text-zinc-400">🎤 Subir muestra para clonar voz (.wav/.mp3)</span><input type="file" accept="audio/*,.wav,.mp3" disabled={!vs.url.trim()} className="block w-full text-xs mt-1" onChange={async (e) => { const file = e.target.files?.[0]; e.target.value = ""; if (!file) return; try { const id = await uploadVoiceStudioSample(file); setStudioSettings({ voicestudioVoice: id }); setVsMsg("🎤 Voz clonada: " + id); } catch (er: any) { setVsMsg("🔴 " + String(er?.message ?? er).slice(0, 140)); } }} /></label>
+          {vsMsg && <p role="status" className="text-xs text-zinc-300">{vsMsg}</p>}
         </div>
 
         {f.mode === "server" && (

@@ -26,6 +26,7 @@ import { registerAgent } from '../lib/agents';
 import BlenderBridge from '../components/BlenderBridge';
 import { EngineOptions } from '../components/TtsEnginesPanel';
 import { TONE_LIST, TONE_SHORT, toneProfile, type VoiceTone } from '../lib/tones';
+import { checkVoiceStudio } from '../lib/voicestudio';
 import { ENGINE_LABEL, ENGINE_PILL, bridgeBase, bridgeSynth, checkBridge, engineProblem, isBridgeEngine, BRIDGE_ENGINES, type BridgeEngine } from '../lib/ttsEngines';
 import { buildJob, drawSpeech, exportBlenderPackage, jobSig, renderOnBlender } from '../lib/blender';
 import ProductionPanel, { HeaderExport, ScenePrompt } from '../components/ProductionPanel';
@@ -317,7 +318,7 @@ export default function Montage({ active }: { active: boolean }) {
     const r = await bridgeSynth(eng, text, { tone: toneOver ?? toneFor(i), mood: getProject().concept.mood, rate: S.current.rate, lang: S.current.lang });
     return applyPitch(await decode(r.blob), r.pitch);
   };
-  const ENGN = { gemini: 'Gemini TTS (expresiva)', openai: 'OpenAI TTS', eleven: 'ElevenLabs', native: 'Voz de Android (nativa)', none: 'Sin locución', kokoro: ENGINE_LABEL.kokoro, qwen3: ENGINE_LABEL.qwen3, chatterbox: ENGINE_LABEL.chatterbox, ttsopen: ENGINE_LABEL.ttsopen } as const; type TEng = keyof typeof ENGN;
+  const ENGN = { gemini: 'Gemini TTS (expresiva)', openai: 'OpenAI TTS', eleven: 'ElevenLabs', native: 'Voz de Android (nativa)', none: 'Sin locución', kokoro: ENGINE_LABEL.kokoro, qwen3: ENGINE_LABEL.qwen3, chatterbox: ENGINE_LABEL.chatterbox, ttsopen: ENGINE_LABEL.ttsopen, voicestudio: ENGINE_LABEL.voicestudio } as const; type TEng = keyof typeof ENGN;
   /** Duración = AudioBuffer.duration (decodeAudioData) + 0,35 s. Nunca HTMLAudioElement.duration. */
   const sceneDur = (b: AudioBuffer, i: number) => { const d = Number.isFinite(b.duration) && b.duration > 0.2 ? b.duration + 0.35 : estDur(S.current.scenes[i], S.current.rate); return d; };
   const audioPhase = async () => {
@@ -330,11 +331,12 @@ export default function Montage({ active }: { active: boolean }) {
     }
     if (eng === 'gemini' && !getSettings().geminiKey) throw new ApiError('nokey', 'Para la voz Gemini pega tu clave de Gemini en Ajustes', undefined, ENGN.gemini);
     let note: string | null = null;
-    const fbFor = (): TEng => (getSettings().geminiKey ? 'gemini' : nativeTtsSupported() ? 'native' : 'none');
+    const fbFor = (): TEng => (getSettings().geminiKey ? 'gemini' : bridgeBase() && eng !== 'kokoro' ? 'kokoro' : nativeTtsSupported() ? 'native' : 'none');
     if (isBridgeEngine(eng)) { // motor abierto: comprueba configuración y que el servidor responda; si no, respaldo automático
       let why = engineProblem(eng);
-      if (!why && !(eng === 'ttsopen' && getSettings().ttsopenUrl)) { const c = await checkBridge(); const info = c.engines?.[eng]; why = !c.ok ? c.msg : eng === 'ttsopen' ? (info?.configured ? '' : 'TTSOpen no está configurado en el servidor (TTSOPEN_URL)') : info?.installed ? '' : `${ENGINE_LABEL[eng]} no está instalado en el servidor (usa la imagen «-tts»)`; }
-      if (why) { const fb = fbFor(); logAdd('warn', 'montage', `${ENGINE_LABEL[eng]} no disponible: ${why}. Respaldo: ${ENGN[fb]}`, ENGINE_LABEL[eng]); note = `${ENGINE_LABEL[eng]} no disponible (${why}). Se usa ${ENGN[fb]}.`; eng = fb; }
+      if (!why && eng === 'voicestudio') { const v = await checkVoiceStudio(true); why = v.ok ? '' : v.msg; }
+      else if (!why && !(eng === 'ttsopen' && getSettings().ttsopenUrl)) { const c = await checkBridge(); const info = c.engines?.[eng]; why = !c.ok ? c.msg : eng === 'ttsopen' ? (info?.configured ? '' : 'TTSOpen no está configurado en el servidor (TTSOPEN_URL)') : info?.installed ? '' : `${ENGINE_LABEL[eng]} no está instalado en el servidor (usa la imagen «-tts»)`; }
+      if (why) { const fb = fbFor(); logAdd('warn', 'montage', `${ENGINE_LABEL[eng]} no disponible: ${why}. Respaldo: ${ENGN[fb]}`, ENGINE_LABEL[eng]); note = `${ENGINE_LABEL[eng]} no disponible (${why}). Se usa ${ENGN[fb]}.`; app.toast(`⚠️ ${ENGINE_LABEL[eng]} no responde. Se usa ${ENGN[fb]}.`); eng = fb; }
     }
     if (eng === 'native') {
       const prob = await nativeTtsProblem(lg);
@@ -368,7 +370,7 @@ export default function Montage({ active }: { active: boolean }) {
     }
     };
     try { await runGen(); } catch (e: any) { // un motor abierto que cae a mitad de camino: se reintenta todo con el respaldo (nunca se queda a medias)
-      if (!isBridgeEngine(eng) || e?.kind === 'other') throw e; const bad = eng, fb = fbFor(); logAdd('warn', 'montage', `${ENGINE_LABEL[bad]} falló (${e?.message}). Respaldo: ${ENGN[fb]}`, ENGINE_LABEL[bad]);
+      if (!isBridgeEngine(eng) || e?.kind === 'other') throw e; const bad = eng, fb = fbFor(); app.toast(`⚠️ ${ENGINE_LABEL[bad]} falló a mitad de render. Se usa ${ENGN[fb]}.`); logAdd('warn', 'montage', `${ENGINE_LABEL[bad]} falló (${e?.message}). Respaldo: ${ENGN[fb]}`, ENGINE_LABEL[bad]);
       eng = fb; if (eng === 'native' && (await nativeTtsProblem(lg))) eng = 'none'; name = ENGN[eng]; setVoiceNote(`${ENGINE_LABEL[bad]} falló (${String(e?.message ?? e).slice(0, 120)}). Se usó ${name}.`); setPh('audio', { engine: name, detail: 'reintentando con el respaldo…' }); clips.fill(null); durs.fill(0); await runGen();
     }
     { const tot0 = durs.reduce((a, b) => a + b, 0), minTot = Math.max(12, sc.length * 2.4); if (tot0 < minTot && clips.some(Boolean)) { const k = minTot / tot0; logAdd('warn', 'montage', `Duración total ${tot0.toFixed(1)}s < mínimo ${minTot.toFixed(1)}s: se amplía`); for (let i = 0; i < durs.length; i++) durs[i] *= k; } }

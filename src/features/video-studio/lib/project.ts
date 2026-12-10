@@ -20,7 +20,7 @@ export interface Project {
   v: 1; id: string; sampleId?: string; cur: PhaseId;
   concept: Meta & { focus: Focus; idea: string; title: string; aspect: Aspect; tone: string; category: string; analyzed: string; mood: Mood; scope: 'full' | 'chapters'; part: number; storyState: string; summary: string; roster: CharacterDesign[]; options: string[]; chosen: string; interactive: boolean };
   script: Meta & { scenes: MScene[]; topic: string };
-  style: Meta & { grade: 'none' | 'cine' | 'doc' | 'moody' | 'vivid'; trans: 'cross' | 'zoom'; captions: boolean; musicName: string; pal: number; musicVol: number; duck: boolean; duckLevel: number; engine: 'auto' | 'gemini' | 'eleven' | 'openai' | 'native' | 'none' | 'kokoro' | 'qwen3' | 'chatterbox' | 'ttsopen'; voiceTone: import('./tones').VoiceTone; lang: string; rate: number; oaVoice: string; nativeVoice: string; pitch: number; look: string; delivery: 'dynamic' | 'calm'; geminiVoice: string; musicTheme: 'auto' | MusicTheme | 'none'; fotonovela: boolean; visualMode?: import('./visual').VisualMode };
+  style: Meta & { grade: 'none' | 'cine' | 'doc' | 'moody' | 'vivid'; trans: 'cross' | 'zoom'; captions: boolean; musicName: string; pal: number; musicVol: number; duck: boolean; duckLevel: number; engine: 'auto' | 'gemini' | 'eleven' | 'openai' | 'native' | 'none' | 'kokoro' | 'qwen3' | 'chatterbox' | 'voicestudio' | 'ttsopen'; voiceTone: import('./tones').VoiceTone; lang: string; rate: number; oaVoice: string; nativeVoice: string; pitch: number; look: string; delivery: 'dynamic' | 'calm'; geminiVoice: string; musicTheme: 'auto' | MusicTheme | 'none'; fotonovela: boolean; visualMode?: import('./visual').VisualMode };
   generate: Meta & { videoId?: string; engine?: string; seconds?: number; lowBitrate: boolean };
   export: Meta & { fileName: string; saved: boolean };
 }
@@ -34,7 +34,7 @@ export const emptyProject = (): Project => ({
   export: { ...meta(), fileName: '', saved: false },
 });
 const KEY = 'avs.project.v1';
-let cur: Project = (() => { try { const p = JSON.parse(localStorage.getItem(KEY) || 'null'); if (p?.v === 1) { const e = emptyProject(); const st = { ...e.style, ...(p.style ?? {}) } as any; if (!['auto', 'gemini', 'eleven', 'openai', 'native', 'none', 'kokoro', 'qwen3', 'chatterbox', 'ttsopen'].includes(st.engine)) st.engine = 'auto'; if (!st.voiceTone) st.voiceTone = 'auto'; if (typeof st.musicName !== 'string') st.musicName = ''; if (typeof st.pal !== 'number') st.pal = -1; delete st.track; return { ...e, ...p, style: st }; } } catch { /* */ } return emptyProject(); })();
+let cur: Project = (() => { try { const p = JSON.parse(localStorage.getItem(KEY) || 'null'); if (p?.v === 1) { const e = emptyProject(); const st = { ...e.style, ...(p.style ?? {}) } as any; if (!['auto', 'gemini', 'eleven', 'openai', 'native', 'none', 'kokoro', 'qwen3', 'chatterbox', 'ttsopen', 'voicestudio'].includes(st.engine)) st.engine = 'auto'; if (!st.voiceTone) st.voiceTone = 'auto'; if (typeof st.musicName !== 'string') st.musicName = ''; if (typeof st.pal !== 'number') st.pal = -1; delete st.track; return { ...e, ...p, style: st }; } } catch { /* */ } return emptyProject(); })();
 const subs = new Set<() => void>(); let t = 0;
 const emit = () => { subs.forEach((f) => f()); clearTimeout(t); t = window.setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(cur)); } catch { /* sin almacenamiento */ } }, 250); };
 export const getProject = () => cur;

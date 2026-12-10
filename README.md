@@ -39,3 +39,6 @@ Motor de vídeo integrado desde la rama `claude/ai-video-studio-mobile-ysbuk0` (
 - **Conexión con las skills:** «🎬 Montar Reel con IA» (Guionista de Reels, Detector de Outliers, flujo 1-Click y Biblioteca) vuelca hook, desarrollo, texto en pantalla, beat sheet y segundos objetivo + Memoria de Marca (nicho, público, tono, palabras prohibidas) en el storyboard. Desde el Planificador, «Abrir en Estudio de Vídeo» permite adjuntar el `.mp4` y su Copy & SEO al día.
 - **Ajustes unificados** (Ajustes de Motor IA): claves Gemini / OpenAI / Anthropic y URLs de los puentes Blender / TTS; el Estudio las lee de ahí.
 - Plugins nativos: `VideoExportPlugin`, `NativeTtsPlugin`, `NativeSpeechPlugin` (`android/app/src/main/java/com/igagent/studio/`).
+
+### VoiceStudio (voz local / clonación)
+Ajustes → Motores de Voz → *VoiceStudio (Servidor Local / Docker)*: URL (`http://IP:3900`), PIN/API key fuera de localhost, «Probar conexión y sincronizar voces» (`GET /v1/audio/voices`, cacheado en localStorage) y «Subir muestra» (`POST /profiles`). En el Paso 3 del Estudio aparece el motor «🎙️ VoiceStudio (Local / Clonación)»; si el servidor no responde se usa Gemini/Kokoro con un aviso.

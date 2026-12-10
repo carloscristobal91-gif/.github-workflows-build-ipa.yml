@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2, Plug, Upload } from 'lucide-react';
 import { Btn, Label } from './ui';
 import { setSettings, useSettings } from '../lib/settings';
+import { checkVoiceStudio, uploadVoiceStudioSample, vsEngines, vsVoices, vsReady, type VsCheck } from '../lib/voicestudio';
 import { ENGINE_LABEL, KOKORO_VOICES, TTSOPEN_VOICES, bridgeBase, checkBridge, listVoices, uploadVoice, type BridgeCheck, type BridgeEngine } from '../lib/ttsEngines';
 import { toneProfile, type VoiceTone } from '../lib/tones';
 import { useApp } from '../store';
@@ -16,6 +17,9 @@ export function EngineOptions({ engine, tone, mood }: { engine: BridgeEngine; to
   return (
     <div className="space-y-2">
       {engine === 'kokoro' && <div><Label>Voz de Kokoro (español)</Label><select value={s.kokoroVoice} onChange={(e) => setSettings({ kokoroVoice: e.target.value })} className={inp} aria-label="Voz de Kokoro">{KOKORO_VOICES.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select><p className="text-[11px] text-zinc-500 mt-1">Sin cuotas: la voz se genera en tu servidor (puente TTS). El tono ajusta velocidad y altura.</p></div>}
+      {engine === 'voicestudio' && <div><Label>Voz de VoiceStudio</Label>
+        <select value={s.voicestudioVoice} onChange={(e) => setSettings({ voicestudioVoice: e.target.value })} className={inp} aria-label="Voz de VoiceStudio">{vsVoices().map((v) => <option key={v.id} value={v.id}>{v.type === 'profile' ? '🎤 ' : ''}{v.name}{v.language ? ` · ${v.language}` : ''}</option>)}</select>
+        <p className="text-[11px] text-zinc-400 mt-1">{vsReady() ? 'Sincroniza las voces en Ajustes → Motores de Voz.' : 'Falta la URL del servidor (Ajustes → Motores de Voz).'} Tono → velocidad <b>{pr.speed.toFixed(2)}×</b> + prompt de estilo «{pr.instr.slice(0, 50)}…» + intensidad <b>{pr.exaggeration.toFixed(2)}</b></p></div>}
       {engine === 'ttsopen' && <div><Label>Voz de TTSOpen</Label><select value={s.ttsopenVoice} onChange={(e) => setSettings({ ttsopenVoice: e.target.value })} className={inp} aria-label="Voz de TTSOpen">{TTSOPEN_VOICES.map((v) => <option key={v} value={v}>{v}</option>)}</select></div>}
       {(engine === 'qwen3' || engine === 'chatterbox') && (
         <div><Label>Voz de referencia (clonación)</Label>
@@ -39,10 +43,33 @@ export default function TtsEnginesPanel() {
       <input type="password" value={s.ttsBridgeToken} onChange={(e) => setSettings({ ttsBridgeToken: e.target.value })} placeholder="Token del puente (opcional)" autoComplete="off" className={inp} aria-label="Token del puente TTS" />
       <Btn variant="soft" className="w-full" disabled={busy || !bridgeBase()} onClick={async () => { setBusy(true); setRes(null); setRes(await checkBridge()); setBusy(false); }}>{busy ? <Loader2 size={16} className="animate-spin" /> : <Plug size={16} />} 🔌 Probar puente TTS (Kokoro · Qwen3 · Chatterbox)</Btn>
       {res && <div role="status" className={`rounded-xl px-3 py-2 text-xs font-semibold border ${res.ok ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-red-500/15 border-red-500/40 text-red-300'}`}>{res.ok ? '🟢 ' : '🔴 '}{res.msg}</div>}
+      <VoiceStudioCard />
       <details className="rounded-xl bg-white/5 p-2"><summary className="text-xs font-bold text-zinc-300 min-h-[36px] flex items-center">TTSOpen · endpoint directo (compatible OpenAI)</summary>
         <div className="space-y-2 pt-2"><input value={s.ttsopenUrl} onChange={(e) => setSettings({ ttsopenUrl: e.target.value.trim() })} placeholder="https://… (/v1/audio/speech). Vacío = vía puente" inputMode="url" autoCapitalize="off" className={inp} aria-label="URL de TTSOpen" /><input type="password" value={s.ttsopenKey} onChange={(e) => setSettings({ ttsopenKey: e.target.value })} placeholder="API key (opcional)" autoComplete="off" className={inp} aria-label="Clave de TTSOpen" /></div></details>
       {(['kokoro', 'qwen3', 'chatterbox', 'ttsopen'] as BridgeEngine[]).map((e) => <details key={e} className="rounded-xl bg-white/5 p-2"><summary className="text-xs font-bold text-zinc-300 min-h-[36px] flex items-center">{ENGINE_LABEL[e]}</summary><div className="pt-2"><EngineOptions engine={e} tone="auto" /></div></details>)}
       <p className="text-[11px] text-zinc-500">El puente es el servidor <code>blender-bridge/</code> (imagen Docker <code>…-blender:latest-tts</code> incluye Kokoro, Qwen3-TTS y Chatterbox). Gemini TTS y la voz nativa de Android se eligen en el Paso 3.</p>
     </div>
+  );
+}
+
+/** Tarjeta «VoiceStudio (Servidor Local / Docker)»: URL, prueba + sincronización de voces y clonación desde una muestra. */
+export function VoiceStudioCard() {
+  const s = useSettings(); const app = useApp(); const [busy, setBusy] = useState(false); const [up, setUp] = useState(false); const [res, setRes] = useState<VsCheck | null>(null); const [rt, setRt] = useState(''); const fi = useRef<HTMLInputElement>(null); const [, bump] = useState(0);
+  const engines = vsEngines();
+  return (
+    <details className="rounded-xl bg-white/5 p-2" open={!!s.voicestudioUrl}><summary className="text-xs font-bold text-zinc-300 min-h-[36px] flex items-center">🎙️ VoiceStudio (Servidor Local / Docker)</summary>
+      <div className="space-y-2 pt-2">
+        <input value={s.voicestudioUrl} onChange={(e) => { setSettings({ voicestudioUrl: e.target.value.trim() }); setRes(null); }} placeholder="http://192.168.1.50:3900" inputMode="url" autoCapitalize="off" className={inp} aria-label="URL del servidor VoiceStudio" />
+        <input type="password" value={s.voicestudioKey} onChange={(e) => setSettings({ voicestudioKey: e.target.value })} placeholder="PIN o API key (opcional; obligatorio fuera de localhost)" autoComplete="off" className={inp} aria-label="PIN o API key de VoiceStudio" />
+        <Btn variant="soft" className="w-full" disabled={busy || !s.voicestudioUrl} onClick={async () => { setBusy(true); setRes(null); const r = await checkVoiceStudio(); setRes(r); setBusy(false); bump((n) => n + 1); }}>{busy ? <Loader2 size={16} className="animate-spin" /> : <Plug size={16} />} 🔌 Probar conexión y sincronizar voces</Btn>
+        {res && <div role="status" className={`rounded-xl px-3 py-2 text-xs font-semibold border ${res.ok ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-red-500/15 border-red-500/40 text-red-300'}`}>{res.ok ? '🟢 ' : '🔴 '}{res.msg}</div>}
+        <div><Label>Motor de VoiceStudio</Label><select value={s.voicestudioEngine} onChange={(e) => setSettings({ voicestudioEngine: e.target.value })} className={inp} aria-label="Motor de VoiceStudio">{(engines.length ? engines : [{ id: 'omnivoice', name: 'OmniVoice', available: true, cloning: true }, { id: 'cosyvoice', name: 'CosyVoice 3', available: true, cloning: true }, { id: 'kittentts', name: 'KittenTTS', available: true, cloning: false }]).map((e) => <option key={e.id} value={e.id}>{e.name}{e.available ? '' : ' (no disponible)'}{e.cloning ? ' · clona' : ''}</option>)}</select></div>
+        <EngineOptions engine="voicestudio" tone="auto" />
+        <input ref={fi} type="file" accept="audio/*,.wav,.mp3" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; setUp(true); try { const id = await uploadVoiceStudioSample(f, rt.trim()); setSettings({ voicestudioVoice: id }); bump((n) => n + 1); app.toast('🎤 Voz clonada: ' + id); } catch (er: any) { app.toast('❌ ' + String(er?.message ?? er).slice(0, 110)); } setUp(false); }} />
+        <input value={rt} onChange={(e) => setRt(e.target.value)} placeholder="Transcripción de la muestra (opcional, mejora la clonación)" className={inp} aria-label="Transcripción de la muestra" />
+        <Btn variant="ghost" className="w-full !min-h-[44px] text-xs" onClick={() => fi.current?.click()} disabled={up || !s.voicestudioUrl}>{up ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} 🎤 Subir muestra para clonar voz (.wav/.mp3)</Btn>
+        <p className="text-[11px] text-zinc-500">Muestra limpia de 5–15 s (máx. 20 s en OmniVoice). Las voces y motores sincronizados se guardan en el dispositivo.</p>
+      </div>
+    </details>
   );
 }
