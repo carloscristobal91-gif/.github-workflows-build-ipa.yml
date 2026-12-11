@@ -1,3 +1,4 @@
+import { guardedAccess } from '@/utils/outboundNetworkGuard';
 // Kokoro TTS 100 % local: kokoro-js (ONNX Runtime Web / WASM) en un Web Worker dedicado (lib/kokoro.worker.ts): la UI nunca se bloquea.
 // Los pesos (≈90 MB, q8) y las voces se descargan UNA vez y quedan en CacheStorage (la caché de transformers.js / kokoro-js).
 // kokoro-js solo fonemiza inglés: el español se fonemiza con lib/esPhonemes.ts y se entrega con generate_from_ids().
@@ -28,7 +29,13 @@ const stallErr = (m: string) => new ApiError('timeout', `Kokoro local: ${m}`, un
 function kill() { try { worker?.terminate(); } catch { /* */ } worker = null; ready = null; pend.forEach((p) => { clearTimeout(p.to); p.rej(stallErr('se canceló')); }); pend.clear(); }
 
 /** Carga perezosa en el worker: descarga (progreso real), compilación WASM. Con 25 s sin avance se aborta y el llamador usa Gemini / voz de Android. */
-export function loadKokoro(): Promise<void> {
+export async function loadKokoro(): Promise<void> {
+  if (!ready && !kokoroDownloaded()) { // el Worker no pasa por el guard de red: se pide permiso aquí antes de descargar el modelo
+    if (!(await guardedAccess('https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX', 'Descargar el modelo de voz local Kokoro (~92 MB, solo la primera vez)'))) throw new ApiError('network', 'Descarga de Kokoro bloqueada por Privacidad y Red', undefined, 'Kokoro');
+  }
+  return loadKokoroInner();
+}
+function loadKokoroInner(): Promise<void> {
   if (ready) return ready;
   ready = new Promise<void>((resolve, reject) => {
     let wd: ReturnType<typeof setTimeout>; let last = 0; let done = false; const finish = (fn: () => void) => { if (done) return; done = true; clearTimeout(wd); setHeavy(false); fn(); };

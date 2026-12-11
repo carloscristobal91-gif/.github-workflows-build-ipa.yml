@@ -16,6 +16,7 @@ const VideoStudio = dynamic(() => import("@/features/video-studio/VideoStudioApp
 export interface OpenStudioOpts { reel?: ReelImport; attach?: StudioAttach | null; reviewVideoId?: string | null }
 import ActivityBar, { Activity } from "./ActivityBar";
 import EngineSettingsSheet from "./EngineSettingsSheet";
+import NetworkConsentModal from "./NetworkConsentModal";
 import type { AgentContext, BrandProfile, ContentItem, ContentStatus, SkillType } from "@/lib/types";
 import { copyText } from "@/lib/utils";
 
@@ -177,6 +178,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       <ActivityBar activities={activities} onCancel={() => agent.cancelAll()} />
       {studio.mounted && <VideoStudio open={studio.open} onClose={closeStudio} attach={studio.attach} reviewVideoId={studio.review} openNonce={studio.nonce} />}
       <ErrorPanel />
+      <NetworkConsentModal />
       <EngineSettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <div className="pointer-events-none fixed inset-x-0 z-[60] flex flex-col items-center gap-2 px-4" style={{ bottom: "calc(9.5rem + var(--sab))" }} aria-live="polite">
         {toasts.map((t) => (

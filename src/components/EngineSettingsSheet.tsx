@@ -9,6 +9,7 @@ import { callLLM } from "@/lib/ai/providers";
 import { useApp } from "./AppContext";
 import { getSettings as getStudioSettings, setSettings as setStudioSettings } from "@/features/video-studio/lib/settings";
 import { checkVoiceStudio, uploadVoiceStudioSample } from "@/features/video-studio/lib/voicestudio";
+import PrivacyNetworkCard from "./PrivacyNetworkCard";
 import { Badge, Button, Chip, Field, Input, Sheet } from "./ui";
 
 const MODES: { id: EngineMode; label: string; desc: string }[] = [
@@ -76,6 +77,7 @@ export default function EngineSettingsSheet({ open, onClose }: { open: boolean; 
   return (
     <Sheet open={open} onClose={onClose} title="Ajustes de Motor IA">
       <div className="space-y-4">
+        <PrivacyNetworkCard />
         {agentInfo && <Badge tone={agentInfo.demo ? "amber" : "green"}>{agentInfo.demo ? `Ahora: demo (${agentInfo.provider})` : `Ahora: ${agentInfo.provider} · ${agentInfo.model}`}</Badge>}
         <div className="space-y-2">
           {MODES.map((m) => (

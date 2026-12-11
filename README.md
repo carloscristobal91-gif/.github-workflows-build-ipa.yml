@@ -54,3 +54,6 @@ Modo visual `explainer_viral` (`renderers/explainerMotionRenderer.ts`, `lib/expl
 ## v14 — Nano Banana + clips de Gemini Pro / Flow
 - Modo visual **🍌 Nano Banana (Imágenes IA 9:16)**: `gemini-2.5-flash-image` con tu clave de Gemini (Ajustes · BYOK), `responseModalities: ["IMAGE"]`, `aspectRatio 9:16`. Ken Burns + subtítulos karaoke + voz + música. Nunca llama a Veo. Si tu clave no tiene cuota gratuita de imágenes, se avisa y se usan gráficos locales.
 - Paso 2: **📋 Copiar prompts 9:16 para Gemini Pro** (con la memoria de marca) y **🎬 Adjuntar clip/imagen** por escena (el vídeo se recorta/repite a la duración de la locución). Los adjuntos viven en memoria: tras recargar la app hay que volver a adjuntarlos.
+
+## v15 — Guardia de red saliente
+`src/utils/outboundNetworkGuard.ts` intercepta `fetch`, `XMLHttpRequest` y `CapacitorHttp`: lo local pasa en silencio y cualquier dominio externo queda en pausa hasta confirmar en `NetworkConsentModal` (Permitir / Bloquear / permitir dominio en la sesión, solo en RAM). Ajustes → «Control de Privacidad y Llamadas Externas»: Modo 100% Offline Estricto, registro de sesión y FLAG_SECURE opcional (apagado por defecto). Límite: los Workers y las etiquetas `<img>/<video>` externas no pasan por el interceptor (Kokoro pide permiso antes de descargar con `guardedAccess`).
