@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Bloqueo de red a nivel de sistema operativo:
+  - Texto plano (http://, ws://) prohibido en TODA la app y en cualquier dominio.
+  - Solo se confía en las CA del sistema: los certificados que el usuario instale (proxies MITM, etc.) NO se aceptan.
+  - Sin debug-overrides.
+  Nota: Android no permite una lista blanca de dominios en este archivo (solo anclar certificados). La lista blanca de dominios
+  vive en src/security/approvedDomains.json y la aplican el cortafuegos de ejecución y la auditoría de compilación.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

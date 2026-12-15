@@ -1,4 +1,5 @@
 import { Preferences } from "@capacitor/preferences";
+import { vaultOpen, vaultSeal } from "@/security/localVault";
 import { DEFAULT_MODELS, type GeminiModelInfo, registerGeminiModels, type Provider } from "./ai/providers";
 
 /**
@@ -90,7 +91,7 @@ export function saveActiveAIConfig(s: EngineSettings): EngineSettings {
   const clean = normalize(s);
   const json = JSON.stringify(clean);
   try { localStorage.setItem(AI_CONFIG_KEY, json); } catch { /* cuota / modo privado */ }
-  Preferences.set({ key: AI_CONFIG_KEY, value: json }).catch(() => {});
+  vaultSeal(json).then((sv) => Preferences.set({ key: AI_CONFIG_KEY, value: sv })).catch(() => {});
   return clean;
 }
 
@@ -98,11 +99,11 @@ export function saveActiveAIConfig(s: EngineSettings): EngineSettings {
 export async function hydrateAIConfig(): Promise<EngineSettings> {
   if (!readRaw()) {
     try {
-      const { value } = await Preferences.get({ key: AI_CONFIG_KEY });
+      const value = await vaultOpen((await Preferences.get({ key: AI_CONFIG_KEY })).value);
       if (value) { try { localStorage.setItem(AI_CONFIG_KEY, value); } catch { /* */ } }
       else {
-        const old = await Preferences.get({ key: "engine_settings" }); // formato v2-v5
-        if (old.value) saveActiveAIConfig(normalize(JSON.parse(old.value)));
+        const oldV = await vaultOpen((await Preferences.get({ key: "engine_settings" })).value); // formato v2-v5
+        if (oldV) saveActiveAIConfig(normalize(JSON.parse(oldV)));
       }
     } catch { /* sin Preferences */ }
   }

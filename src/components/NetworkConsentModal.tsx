@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { installNetworkGuard, NetworkGuard } from "@/utils/outboundNetworkGuard";
+import { installRuntimeFirewall, NetworkGuard } from "@/security/runtimeFirewall";
 
 /** Hook compartido: se re-renderiza cuando cambia el estado del guard (log, pendientes, ajustes). */
 export function useNetworkGuard() {
@@ -13,7 +13,7 @@ export function useNetworkGuard() {
 
 /** Diálogo de consentimiento: aparece al interceptar cualquier llamada a un dominio externo. Monta uno solo en la raíz. */
 export default function NetworkConsentModal() {
-  useEffect(() => { installNetworkGuard(); }, []);
+  useEffect(() => { installRuntimeFirewall(); }, []);
   useNetworkGuard();
   const req = NetworkGuard.getPending();
   const [session, setSession] = useState(false);
@@ -30,6 +30,7 @@ export default function NetworkConsentModal() {
           <div><dt className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">Datos anonimizados que se envían</dt>
             <dd className="break-words text-xs text-zinc-300">{req.data}
               <span className="mt-1 block text-emerald-300">✔ Sin datos personales ni registros de tu base de datos local{req.pii.length ? ` (ocultado en esta vista: ${req.pii.join(", ")})` : ""}. Las claves API que tú configuraste solo se envían al proveedor al que pertenecen.</span></dd></div>
+          {req.payload && <div><dt className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">Contenido exacto (ya anonimizado)</dt><dd><pre data-testid="ncm-payload" className="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-ink-900 p-2 text-[11px] text-zinc-300">{req.payload}</pre></dd></div>}
         </dl>
         <label className="flex min-h-[44px] items-center gap-3 text-sm text-zinc-200"><input type="checkbox" checked={session} onChange={(e) => setSession(e.target.checked)} className="h-5 w-5" />Permitir este dominio durante esta sesión</label>
         <div className="grid grid-cols-2 gap-2">

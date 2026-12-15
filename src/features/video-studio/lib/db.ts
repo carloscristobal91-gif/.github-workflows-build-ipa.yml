@@ -1,4 +1,5 @@
 import type { CustomStyle, VideoItem } from '../types';
+import { openRecord, sealRecord } from '@/security/localVault';
 
 const DB = 'ai-video-studio';
 type Store = 'videos' | 'projects' | 'styles' | 'voices';
@@ -27,9 +28,10 @@ async function tx<T>(store: Store, mode: IDBTransactionMode, fn: (s: IDBObjectSt
     t.onabort = () => rej(t.error);
   });
 }
-export const dbPut = <T extends { id: string }>(s: Store, v: T) => tx(s, 'readwrite', (o) => o.put(v));
-export const dbGet = <T>(s: Store, id: string) => tx<T | undefined>(s, 'readonly', (o) => o.get(id));
-export const dbAll = <T>(s: Store) => tx<T[]>(s, 'readonly', (o) => o.getAll());
+// Todo registro se guarda cifrado (AES-GCM, ver security/localVault.ts); los registros antiguos en claro se leen igual y se cifran al volver a guardarse.
+export const dbPut = async <T extends { id: string }>(s: Store, v: T) => { const sealed = await sealRecord(v); return tx(s, 'readwrite', (o) => o.put(sealed)); };
+export const dbGet = async <T>(s: Store, id: string) => { const r = await tx<unknown>(s, 'readonly', (o) => o.get(id)); return r ? openRecord<T>(r) : undefined; };
+export const dbAll = async <T>(s: Store) => { const rs = await tx<unknown[]>(s, 'readonly', (o) => o.getAll()); return Promise.all(rs.map((r) => openRecord<T>(r))); };
 export const dbDel = (s: Store, id: string) => tx(s, 'readwrite', (o) => o.delete(id));
 
 export const saveVideo = (v: VideoItem) => dbPut('videos', v);

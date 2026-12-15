@@ -1,5 +1,5 @@
-import AppShell from "@/components/AppShell";
+import VaultGate from "@/components/VaultGate";
 
 export default function Page() {
-  return <AppShell />;
+  return <VaultGate />;
 }

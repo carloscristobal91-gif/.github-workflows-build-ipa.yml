@@ -1,6 +1,7 @@
 "use client";
 import { blobToBase64 } from "./native";
 import type { LLMImage } from "./ai/providers";
+import { confirmUpload } from "@/security/ramFile";
 
 /** Reduce y comprime una imagen (máx. `maxDim` px, JPEG) para enviarla al LLM sin pasar de unos cientos de KB. */
 export async function fileToLLMImage(file: File, maxDim = 1600, quality = 0.82): Promise<LLMImage> {
@@ -18,7 +19,10 @@ export async function fileToLLMImage(file: File, maxDim = 1600, quality = 0.82):
 }
 
 export async function filesToLLMImages(files: FileList | File[], max = 4): Promise<LLMImage[]> {
-  return Promise.all(Array.from(files).slice(0, max).map((f) => fileToLLMImage(f)));
+  const list = Array.from(files).slice(0, max); const imgs = await Promise.all(list.map((f) => fileToLLMImage(f))); // recompresión en RAM ⇒ sin EXIF/GPS
+  const ok = await confirmUpload({ title: "Capturas de pantalla", items: imgs.map((im, k) => ({ name: list[k].name, thumb: `data:${im.mime};base64,${im.data}`, note: `${(im.data.length * 0.75 / 1024).toFixed(0)} KB · JPEG recomprimido` })), notes: ["Metadatos EXIF, GPS, modelo de cámara y miniaturas incrustadas eliminados", "Procesado solo en memoria; no se guarda ninguna copia", "Revisa que la captura no muestre datos personales de terceros"] });
+  if (!ok) throw new Error("Subida cancelada");
+  return imgs;
 }
 
 /** Graba audio con MediaRecorder. `stop()` devuelve el blob y su MIME. */

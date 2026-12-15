@@ -26,3 +26,6 @@ button { touch-action: manipulation; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 ::-webkit-scrollbar { display: none; }
 select { color: inherit; }
+
+/* Modo discreto (👁️): desenfoca todo salvo el propio botón */
+html[data-discreet] body > *:not([data-keep-clear]) { filter: blur(14px) saturate(.6); transition: filter .15s; }

@@ -1,4 +1,4 @@
-import { guardedAccess } from '@/utils/outboundNetworkGuard';
+import { guardedAccess } from '@/security/runtimeFirewall';
 // Kokoro TTS 100 % local: kokoro-js (ONNX Runtime Web / WASM) en un Web Worker dedicado (lib/kokoro.worker.ts): la UI nunca se bloquea.
 // Los pesos (≈90 MB, q8) y las voces se descargan UNA vez y quedan en CacheStorage (la caché de transformers.js / kokoro-js).
 // kokoro-js solo fonemiza inglés: el español se fonemiza con lib/esPhonemes.ts y se entrega con generate_from_ids().

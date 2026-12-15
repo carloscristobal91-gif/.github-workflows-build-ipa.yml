@@ -1,0 +1,21 @@
+{
+  "_doc": "Única lista de dominios externos aprobados. La usan el cortafuegos de ejecución (runtimeFirewall.ts) y la auditoría de compilación (scripts/privacy-audit.mjs). Coincidencia por dominio exacto o subdominio.",
+  "approved": [
+    "generativelanguage.googleapis.com",
+    "api.openai.com",
+    "api.anthropic.com",
+    "api.pexels.com", "videos.pexels.com", "images.pexels.com",
+    "pixabay.com", "cdn.pixabay.com",
+    "api.elevenlabs.io",
+    "api.fish.audio",
+    "fal.run", "fal.media", "queue.fal.run",
+    "api.replicate.com", "replicate.delivery",
+    "huggingface.co", "hf.co",
+    "cdn.jsdelivr.net", "unpkg.com",
+    "supabase.co"
+  ],
+  "placeholders": [
+    "tu-servidor", "mi-tts.example.com", "mi-blender.example.com", "mi-app.vercel.app",
+    "xxxx-8000.proxy.runpod.net", "192.168.1.50", "example.com", "www.w3.org", "claude.ai", "claude.com"
+  ]
+}

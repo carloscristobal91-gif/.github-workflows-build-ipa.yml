@@ -3,6 +3,7 @@ import { Session } from "@supabase/supabase-js";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { haptic } from "@/lib/native";
 import { getActiveAIConfig } from "@/lib/aiConfig";
+import { getSettings as getStudioSettings } from "@/features/video-studio/lib/settings";
 import { pushToStudio, startStudioSync } from "@/lib/studioSync";
 import { defaultSettings, effectiveBase, EngineSettings, loadSettings, saveSettings } from "@/lib/settings";
 import { DEFAULT_MODELS } from "@/lib/ai/providers";
@@ -17,6 +18,8 @@ export interface OpenStudioOpts { reel?: ReelImport; attach?: StudioAttach | nul
 import ActivityBar, { Activity } from "./ActivityBar";
 import EngineSettingsSheet from "./EngineSettingsSheet";
 import NetworkConsentModal from "./NetworkConsentModal";
+import AnonymizationPreviewModal from "./AnonymizationPreviewModal";
+import { setApprovedHostProvider } from "@/security/runtimeFirewall";
 import type { AgentContext, BrandProfile, ContentItem, ContentStatus, SkillType } from "@/lib/types";
 import { copyText } from "@/lib/utils";
 
@@ -73,6 +76,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => sub.subscription.unsubscribe();
   }, []);
 
+  useEffect(() => { // hosts que el propio usuario configuró (su servidor, puentes TTS/Blender/VoiceStudio) cuentan como aprobados
+    setApprovedHostProvider(() => { const a = getActiveAIConfig() as any; const st = getStudioSettings() as any; const out: string[] = [a.serverUrl, effectiveBase(a)]; for (const v of Object.values(st)) if (typeof v === "string" && /^https?:\/\//i.test(v)) out.push(v); return out.filter(Boolean); });
+  }, []);
   useEffect(() => { loadSettings().then((c) => { setSettings(c); pushToStudio(c); }); }, []);
   // Ajustes unificados con el Estudio de Vídeo (claves BYOK y puentes Blender/TTS).
   useEffect(() => startStudioSync((c) => setSettings(c)), []);
@@ -179,6 +185,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       {studio.mounted && <VideoStudio open={studio.open} onClose={closeStudio} attach={studio.attach} reviewVideoId={studio.review} openNonce={studio.nonce} />}
       <ErrorPanel />
       <NetworkConsentModal />
+      <AnonymizationPreviewModal />
       <EngineSettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <div className="pointer-events-none fixed inset-x-0 z-[60] flex flex-col items-center gap-2 px-4" style={{ bottom: "calc(9.5rem + var(--sab))" }} aria-live="polite">
         {toasts.map((t) => (

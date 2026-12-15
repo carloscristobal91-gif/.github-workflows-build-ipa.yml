@@ -9,6 +9,7 @@ import BrandTab from "./BrandTab";
 import CreateTab from "./CreateTab";
 import HomeTab from "./HomeTab";
 import PlanLibraryTab from "./PlanLibraryTab";
+import DiscreetToggle from "./DiscreetToggle";
 
 const TABS = [
   { id: "home", label: "Inicio", icon: "🏠" },
@@ -27,6 +28,7 @@ function Shell() {
   useEffect(() => installBackButton(() => { if (tabRef.current !== "home") { setTab("home"); return true; } return false; }), []);
   return (
     <div className="mx-auto min-h-dvh max-w-xl">
+      <DiscreetToggle />
       <main className="px-4" style={{ paddingTop: "calc(1.25rem + var(--sat))", paddingBottom: "calc(8rem + var(--sab))" }}>
         {/* Las pestañas siguen montadas para conservar el estado de cada skill al cambiar */}
         <div hidden={tab !== "home"}><HomeTab goBrand={() => setTab("brand")} goCreate={() => setTab("create")} /></div>

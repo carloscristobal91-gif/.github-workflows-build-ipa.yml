@@ -1,3 +1,4 @@
+import { prepareAudioUpload } from '@/security/ramFile';
 // VoiceStudio (omnivoice-studio, Docker/local, puerto 3900): API compatible con OpenAI + perfiles de voz clonada.
 // GET /health · GET /v1/audio/voices · POST /v1/audio/speech · POST /profiles (multipart) para clonar.
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
@@ -44,6 +45,7 @@ export async function checkVoiceStudio(quick = false): Promise<VsCheck> {
 /** Clona una voz: POST /profiles (multipart) con la muestra de referencia (5–15 s ideal; el servidor rechaza >20 s en OmniVoice). */
 export async function uploadVoiceStudioSample(f: File, refText = ''): Promise<string> {
   const base = vsBase(); if (!base) throw new ApiError('nokey', vsProblem(), undefined, 'VoiceStudio');
+  f = await prepareAudioUpload(f); // limpia etiquetas del audio, vista previa y descarte del original (solo RAM)
   const name = f.name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Mi voz'; const s = getSettings();
   const fields: Record<string, string> = { name, ref_text: refText, language: 'Auto', kind: 'clone' }; if (s.voicestudioEngine) fields.engine = s.voicestudioEngine;
   let status = 0; let body: any = {};

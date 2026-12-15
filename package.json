@@ -4,8 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/build-static.mjs",
+    "build": "node scripts/privacy-audit.mjs && node scripts/build-static.mjs",
     "start": "next start",
+    "audit:privacy": "node scripts/privacy-audit.mjs",
     "typecheck": "tsc --noEmit",
     "build:web": "next build",
     "cap:sync": "cap sync android",

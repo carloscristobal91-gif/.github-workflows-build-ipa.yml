@@ -57,3 +57,9 @@ Modo visual `explainer_viral` (`renderers/explainerMotionRenderer.ts`, `lib/expl
 
 ## v15 — Guardia de red saliente
 `src/utils/outboundNetworkGuard.ts` intercepta `fetch`, `XMLHttpRequest` y `CapacitorHttp`: lo local pasa en silencio y cualquier dominio externo queda en pausa hasta confirmar en `NetworkConsentModal` (Permitir / Bloquear / permitir dominio en la sesión, solo en RAM). Ajustes → «Control de Privacidad y Llamadas Externas»: Modo 100% Offline Estricto, registro de sesión y FLAG_SECURE opcional (apagado por defecto). Límite: los Workers y las etiquetas `<img>/<video>` externas no pasan por el interceptor (Kokoro pide permiso antes de descargar con `guardedAccess`).
+
+## v16 — Capa zero-trust (seguridad y privacidad)
+- **Android**: `network_security_config.xml` (sin tráfico en claro, solo CA del sistema), `usesCleartextTraffic=false`, `allowBackup=false`, permiso CAMERA retirado y permisos sensibles bloqueados con `tools:node="remove"`. FLAG_SECURE sigue apagado por defecto.
+- **`src/security/runtimeFirewall.ts`**: se instala al evaluar el módulo (antes de hidratar React) y envuelve y bloquea `fetch`, `XMLHttpRequest`, `sendBeacon`, `WebSocket` y `CapacitorHttp`. Dominios fuera de `approvedDomains.json` → rechazo inmediato; los aprobados piden confirmación con el contenido ya anonimizado (`piiAnonymizer.ts`). Consola sanitizada en producción.
+- **`src/security/localVault.ts`**: AES-GCM 256 para localStorage, Preferences e IndexedDB; PIN opcional; modo discreto 👁️; borrado de pánico en Ajustes. Archivos subidos solo en RAM con `AnonymizationPreviewModal`.
+- **`scripts/privacy-audit.mjs`**: forma parte de `npm run build`; falla ante URLs no aprobadas, SDK de telemetría o secretos.

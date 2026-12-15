@@ -1,5 +1,6 @@
 "use client";
 import { Preferences } from "@capacitor/preferences";
+import { vaultOpen, vaultSeal } from "@/security/localVault";
 
 /**
  * Almacén clave-valor persistente. En Android usa SharedPreferences (@capacitor/preferences),
@@ -12,12 +13,13 @@ const MIRROR = "igas-kv:";
 export async function kvGet(key: string): Promise<string | null> {
   try {
     const { value } = await Preferences.get({ key });
-    if (value != null) return value;
+    const v = await vaultOpen(value); // descifra (los valores antiguos en claro se aceptan y se re-cifran al guardar)
+    if (v != null) return v;
   } catch { /* cae al espejo */ }
   try {
     const m = localStorage.getItem(MIRROR + key) ?? localStorage.getItem(key);
     if (m != null) {
-      Preferences.set({ key, value: m }).catch(() => {});
+      vaultSeal(m).then((sv) => Preferences.set({ key, value: sv })).catch(() => {});
       return m;
     }
   } catch { /* sin localStorage */ }
@@ -26,7 +28,7 @@ export async function kvGet(key: string): Promise<string | null> {
 
 export async function kvSet(key: string, value: string): Promise<void> {
   try { localStorage.setItem(MIRROR + key, value); } catch { /* cuota o modo privado */ }
-  try { await Preferences.set({ key, value }); } catch { /* el espejo ya lo guarda */ }
+  try { await Preferences.set({ key, value: await vaultSeal(value) }); } catch { /* el espejo ya lo guarda */ }
 }
 
 export async function kvRemove(key: string): Promise<void> {
