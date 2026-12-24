@@ -4,6 +4,7 @@ import { Capacitor } from "@capacitor/core";
 import { Directory, Filesystem } from "@capacitor/filesystem";
 import { Haptics, ImpactStyle, NotificationType } from "@capacitor/haptics";
 import { Share } from "@capacitor/share";
+import { cleanupLater, registerExport } from "@/security/exportCache";
 import { useEffect, useRef } from "react";
 import { copyText } from "./utils";
 
@@ -42,10 +43,11 @@ export async function shareImages(files: { name: string; blob: Blob }[], title =
       const uris: string[] = [];
       for (const f of files) {
         const data = await blobToBase64(f.blob);
+        registerExport(f.name);
         const r = await Filesystem.writeFile({ path: f.name, data, directory: Directory.Cache });
         uris.push(r.uri);
       }
-      await Share.share({ title, files: uris, dialogTitle: "Guardar o compartir slides" });
+      try { await Share.share({ title, files: uris, dialogTitle: "Guardar o compartir slides" }); } finally { cleanupLater(files.map((f) => f.name)); }
       return "shared";
     }
     const asFiles = files.map((f) => new File([f.blob], f.name, { type: f.blob.type }));

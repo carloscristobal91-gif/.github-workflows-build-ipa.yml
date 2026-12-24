@@ -76,6 +76,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => sub.subscription.unsubscribe();
   }, []);
 
+  useEffect(() => { import("@/security/exportCache").then((m) => m.sweepExportCache()).catch(() => {}); }, []); // borra exportes temporales que quedaron de una sesión anterior
   useEffect(() => { // hosts que el propio usuario configuró (su servidor, puentes TTS/Blender/VoiceStudio) cuentan como aprobados
     setApprovedHostProvider(() => { const a = getActiveAIConfig() as any; const st = getStudioSettings() as any; const out: string[] = [a.serverUrl, effectiveBase(a)]; for (const v of Object.values(st)) if (typeof v === "string" && /^https?:\/\//i.test(v)) out.push(v); return out.filter(Boolean); });
   }, []);

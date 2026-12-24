@@ -101,9 +101,9 @@ export async function vaultUnlock(pin: string): Promise<boolean> {
     await hydrate(); emit(); return true;
   } catch { dek = null; return false; }
 }
-/** Activa/cambia el PIN (4-12 caracteres) o lo quita (pin = null). Solo re-envuelve la DEK. */
+/** Activa/cambia el PIN (6-12 dígitos; los PIN antiguos de 4 siguen desbloqueando) o lo quita (pin = null). Solo re-envuelve la DEK. */
 export async function vaultSetPin(pin: string | null): Promise<void> {
-  if (!dek) throw new Error("Bóveda bloqueada"); const raw = new Uint8Array(await crypto.subtle.exportKey("raw", dek));
+  if (!dek) throw new Error("Bóveda bloqueada"); if (pin != null && !/^\d{6,12}$/.test(pin)) throw new Error("El PIN nuevo debe tener entre 6 y 12 dígitos"); const raw = new Uint8Array(await crypto.subtle.exportKey("raw", dek));
   if (pin) { const salt = crypto.getRandomValues(new Uint8Array(16)); const kek = await kekFromPin(pin, salt); realLS!.setItem("vault.salt", b64(salt)); realLS!.setItem("vault.wrap", b64(await aesEnc(kek, raw))); realLS!.setItem("vault.mode", "pin"); }
   else { const kek = (await deviceKek(true))!; realLS!.removeItem("vault.salt"); realLS!.setItem("vault.wrap", b64(await aesEnc(kek, raw))); realLS!.setItem("vault.mode", "device"); }
   emit();

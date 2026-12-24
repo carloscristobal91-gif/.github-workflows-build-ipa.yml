@@ -1,6 +1,7 @@
 // Puente nativo (Capacitor/Android): archivos temporales, menú de compartir y guardado en la galería (MediaStore).
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { ApiError, logAdd } from './log';
+import { cleanupLater, registerExport, removeExport } from '@/security/exportCache';
 
 interface VideoExportPlugin { saveVideo(o: { path: string; name: string; mime: string; folder?: string; expectedBytes?: number }): Promise<{ uri: string; relativePath: string; size: number; durationMs: number }>; shareVideo(o: { path: string; name: string; mime: string }): Promise<{ shared: boolean }> }
 const VideoExport = registerPlugin<VideoExportPlugin>('VideoExport');
@@ -11,7 +12,7 @@ const b64 = (b: Blob) => new Promise<string>((res, rej) => { const r = new FileR
 /** Escribe el Blob en la caché de la app por trozos de 1,5 MB (evita cadenas base64 gigantes y OOM en el puente). */
 export async function writeCache(blob: Blob, name: string): Promise<string> {
   const { Filesystem, Directory } = await import('@capacitor/filesystem');
-  const CH = 3 * 174762; let uri = ''; // ≈512 KB por trozo (múltiplo de 3: cada trozo es base64 válido por sí solo)
+  registerExport(name); const CH = 3 * 174762; let uri = ''; // ≈512 KB por trozo (múltiplo de 3: cada trozo es base64 válido por sí solo)
   for (let off = 0, first = true; off < blob.size; off += CH, first = false) {
     const data = await b64(blob.slice(off, off + CH));
     if (first) uri = (await Filesystem.writeFile({ path: name, data, directory: Directory.Cache })).uri;
@@ -26,12 +27,14 @@ export async function shareNative(blob: Blob, name: string): Promise<boolean> {
   if (!isNative()) return false;
   try {
     const uri = await writeCache(blob, name);
-    try { await VideoExport.shareVideo({ path: uri, name, mime: blob.type || 'video/mp4' }); return true; }
+    try { // el archivo temporal se borra a los 5 min (la app destino puede leerlo tras cerrarse el selector) y, si la app se cierra antes, en el siguiente arranque
+    await VideoExport.shareVideo({ path: uri, name, mime: blob.type || 'video/mp4' }); return true; }
     catch (e: any) { // respaldo: plugin Share de Capacitor
       logAdd('warn', 'guardar', 'ACTION_SEND nativo falló, uso Share de Capacitor: ' + (e?.message ?? e));
       const { Share } = await import('@capacitor/share'); await Share.share({ title: name, url: uri, dialogTitle: 'Compartir vídeo' }); return true;
     }
   } catch (e: any) { if (/cancel/i.test(String(e?.message))) return true; logAdd('error', 'guardar', 'Compartir falló: ' + e?.message); return false; }
+  finally { cleanupLater([name]); }
 }
 
 /** Nombre de archivo estándar: AI_Video_Studio_YYYYMMDD_HHMMSS (sin extensión). */
@@ -52,6 +55,7 @@ export async function saveToGallery(blob: Blob, name: string, _gesture: 'user-cl
     const r = await VideoExport.saveVideo({ path: uri, name, mime, folder: 'AI Video Studio', expectedBytes: blob.size }); // Java copia el archivo en streaming a MediaStore
     if (r.size < 100 * 1024 || r.size !== blob.size) throw new ApiError('record', `El archivo guardado está incompleto (${r.size} de ${blob.size} bytes).`);
     if (expectedSeconds > 2 && r.durationMs > 0 && r.durationMs < expectedSeconds * 1000 * 0.9) throw new ApiError('record', `El vídeo guardado dura ${(r.durationMs / 1000).toFixed(1)} s y debería durar ~${expectedSeconds.toFixed(1)} s: está incompleto.`);
+    void removeExport(name); // ya está en MediaStore: la copia temporal sobra
     logAdd('ok', 'guardar', `Vídeo completo guardado en Galería: ${r.relativePath} · ${(r.size / 1048576).toFixed(2)} MB${r.durationMs ? ' · ' + (r.durationMs / 1000).toFixed(1) + ' s' : ''}`);
     return { via: 'gallery', where: r.relativePath };
   } catch (e: any) {

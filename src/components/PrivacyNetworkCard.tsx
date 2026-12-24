@@ -31,8 +31,8 @@ export default function PrivacyNetworkCard() {
       <div className="space-y-1.5">
         <div className="text-sm font-semibold">🔐 Bóveda local cifrada (AES-GCM 256)</div>
         <div className="text-xs text-zinc-400">Tus datos locales se guardan cifrados con una clave del dispositivo{hasPin ? " protegida por tu PIN" : ". Añade un PIN opcional para pedirlo al abrir la app"}.</div>
-        <div className="flex gap-2"><input type="password" inputMode="numeric" value={pinIn} onChange={(e) => setPinIn(e.target.value)} placeholder="PIN (4-12 dígitos)" data-testid="pin-input" className="h-11 flex-1 rounded-xl border border-ink-600 bg-ink-900 px-3 text-sm outline-none" />
-          <button className="min-h-[44px] rounded-xl bg-ink-700 px-3 text-sm font-bold" onClick={async () => { if (!/^\d{4,12}$/.test(pinIn)) { setPinMsg("El PIN debe tener 4-12 dígitos"); return; } try { await vaultSetPin(pinIn); setPinIn(""); setPinMsg("PIN activado"); bump((x) => x + 1); } catch (e: any) { setPinMsg(String(e.message)); } }}>{hasPin ? "Cambiar" : "Activar"}</button>
+        <div className="flex gap-2"><input type="password" inputMode="numeric" value={pinIn} onChange={(e) => setPinIn(e.target.value)} placeholder="PIN (6-12 dígitos)" data-testid="pin-input" className="h-11 flex-1 rounded-xl border border-ink-600 bg-ink-900 px-3 text-sm outline-none" />
+          <button className="min-h-[44px] rounded-xl bg-ink-700 px-3 text-sm font-bold" onClick={async () => { if (!/^\d{6,12}$/.test(pinIn)) { setPinMsg("El PIN nuevo debe tener entre 6 y 12 dígitos"); return; } try { await vaultSetPin(pinIn); setPinIn(""); setPinMsg("PIN activado"); bump((x) => x + 1); } catch (e: any) { setPinMsg(String(e.message)); } }}>{hasPin ? "Cambiar" : "Activar"}</button>
           {hasPin && <button className="min-h-[44px] rounded-xl bg-ink-700 px-3 text-sm font-bold" onClick={async () => { await vaultSetPin(null); setPinMsg("PIN quitado"); bump((x) => x + 1); }}>Quitar</button>}</div>
         {pinMsg && <div className="text-xs text-emerald-300">{pinMsg}</div>}
       </div>

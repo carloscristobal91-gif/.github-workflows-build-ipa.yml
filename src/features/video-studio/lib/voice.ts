@@ -95,7 +95,7 @@ export const extOf = (mime: string) => (/wav/.test(mime) ? 'wav' : /ogg/.test(mi
 /** Comparte uno o varios archivos con el menú de Android (Capacitor Share); en web usa Web Share y, si no, los descarga. */
 export async function shareFiles(files: { blob: Blob; name: string }[], title: string): Promise<'shared' | 'saved' | 'fail'> {
   try {
-    if (native()) { const { writeCache } = await import('./native'); const uris: string[] = []; for (const f of files) uris.push(await writeCache(f.blob, f.name)); const { Share } = await import('@capacitor/share'); await Share.share({ title, files: uris, dialogTitle: title }); return 'shared'; }
+    if (native()) { const { writeCache } = await import('./native'); const uris: string[] = []; for (const f of files) uris.push(await writeCache(f.blob, f.name)); const { Share } = await import('@capacitor/share'); const { cleanupLater } = await import('@/security/exportCache'); try { await Share.share({ title, files: uris, dialogTitle: title }); } finally { cleanupLater(files.map((f) => f.name)); } return 'shared'; }
     const fs = files.map((f) => new File([f.blob], f.name, { type: f.blob.type })); if ((navigator as any).canShare?.({ files: fs })) { await navigator.share({ files: fs, title }); return 'shared'; }
     for (const f of files) { const a = document.createElement('a'); a.href = URL.createObjectURL(f.blob); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); await new Promise((r) => setTimeout(r, 250)); } return 'saved';
   } catch (e: any) { if (/cancel|abort/i.test(String(e?.name ?? '') + String(e?.message ?? ''))) return 'shared'; logAdd('error', 'voz', 'Compartir archivo falló: ' + e?.message); return 'fail'; }

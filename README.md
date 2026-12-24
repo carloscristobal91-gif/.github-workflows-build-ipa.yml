@@ -66,3 +66,6 @@ Modo visual `explainer_viral` (`renderers/explainerMotionRenderer.ts`, `lib/expl
 
 ## v17 — Historia Híbrida (imágenes reales + monigotes)
 Modo `📖 Historia Híbrida`: el guion se parte en escenas de 3-5 s con `emotionTone` (hook/nostalgia/tension/resolution), `visualType` (`real_media` | `doodle_illustration`), `mediaQuery` e `imagePrompt` (la **Style Bible** del preset —Pizarra oscura, Papel cálido, Neón— se inyecta sola). Los monigotes se dibujan en Canvas 2D (gratis, sin red) o con Nano Banana. Cada escena admite foto/clip propio. Vista previa 9:16 con línea de tiempo, subtítulos palabra a palabra y onda de la locución. «Exportar bundle» genera un ZIP con `timeline.json`, `assets/`, `voice/`, `captions.srt`, `render.sh` (FFmpeg) y una plantilla Remotion.
+
+## v18 — Endurecimiento tras la auditoría
+CSP estricta inyectada en cada HTML de `out/` (`scripts/inject-csp.mjs`: scripts en línea por hash SHA-256, `connect-src` desde `approvedDomains.json`), WebView sin depuración remota, `FileProvider` limitado a la caché, `dataExtractionRules`, PIN nuevo de 6-12 dígitos y borrado de exportes temporales (a los 5 min y en el siguiente arranque).

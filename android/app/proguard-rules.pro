@@ -27,3 +27,7 @@
 -keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
 -keepattributes *Annotation*,InnerClasses,Signature,EnclosingMethod,SourceFile,LineNumberTable
 -dontwarn com.getcapacitor.**
+
+# Plugins de Capacitor (oficiales y propios): se localizan por reflexión desde el puente JS
+-keep class com.capacitorjs.plugins.** { *; }
+-keep class com.igagent.studio.** { *; }

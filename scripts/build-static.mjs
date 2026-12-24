@@ -19,4 +19,5 @@ try {
 } finally {
   if (moved) renameSync(tmp, api);
 }
+if (code === 0) code = spawnSync("node", ["scripts/inject-csp.mjs", "out"], { stdio: "inherit" }).status ?? 1; // CSP (meta + hashes) en cada HTML
 process.exit(code);
